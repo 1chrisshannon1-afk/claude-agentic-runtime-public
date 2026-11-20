@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+"""runtime-install: install the CAR repo's origin/master live/ into ~/.claude (CAR-3).
+
+  runtime-install [--dry-run] [--adopt-links]
+
+No --repo and no --target: the repo is the registered CAR checkout (~/.claude/lanes/repos/CAR.json, its origin
+checked against the registered GitHub repo) and the target is ~/.claude. --adopt-links is for the first install only.
+Everything else (refusals, lock, drift rule, journal, smoke checks, rollback, exit codes) is in
+lib/runtime_install.py.
+"""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "lib"))
+import runtime_install  # noqa: E402
+
+if __name__ == "__main__":
+    # Run from a checkout (<checkout>/live/bin/runtime-install, install #1), that checkout must be the registered one.
+    checkout = os.path.dirname(os.path.dirname(HERE))
+    from_repo = os.path.isfile(os.path.join(checkout, "live", "MANIFEST")) and os.path.basename(
+        os.path.dirname(HERE)) == "live"
+    sys.exit(runtime_install.main(sys.argv[1:], script_repo=checkout if from_repo else None))

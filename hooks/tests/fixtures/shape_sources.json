@@ -1,0 +1,791 @@
+{
+ "_note": "Derived read-only from the Product tree (package.json scripts, Makefile targets, .pre-commit-config.yaml hooks, the add_argument flags and sh option words of every _CHECK_SCRIPTS key). The suite is global and cannot depend on a checkout; regenerate when a table row is added.",
+ "make_targets": {
+  "product-deploy": [
+   "cd product && gcloud run deploy product-backend --source=. --project=otherapp --region=us-central1 --allow-unauthenticated --port=8080 --quiet"
+  ],
+  "product-dev": [
+   "cd product && npm run dev"
+  ],
+  "cal-event": [
+   "@test -n \"$(SLUG)\" || (echo \"Usage: make cal-event SLUG=<slug> TITLE=\\\"...\\\" DATE=YYYY-MM-DD [DEPT=marketing] [TIME=09:00]\" && exit 1)",
+   "@test -n \"$(TITLE)\" || (echo \"TITLE is required\" && exit 1)",
+   "@test -n \"$(DATE)\" || (echo \"DATE is required (YYYY-MM-DD)\" && exit 1)",
+   "python departments/operations/calendar/scripts/post-calendar-event.py $(SLUG) --title \"$(TITLE)\" --date $(DATE) $(if $(DEPT),--department $(DEPT),) $(if $(TIME),--time $(TIME),)"
+  ],
+  "cal-setup": [
+   "@test -n \"$(SLUG)\" || (echo \"Usage: make cal-setup SLUG=<slug> [SHARE=email@example.com]\" && exit 1)",
+   "python departments/operations/calendar/scripts/setup-company-calendar.py $(SLUG) $(if $(SHARE),--share-with $(SHARE),)"
+  ],
+  "ci": [
+   "python3 scripts/hooks/prepush_gate_lock.py run -- bash app/scripts/local_ci.sh"
+  ],
+  "ci-full": [
+   "python3 scripts/hooks/prepush_gate_lock.py run -- bash app/scripts/local_ci.sh --full"
+  ],
+  "client-import": [
+   "@test -n \"$(SLUG)\" || (echo \"Usage: make client-import SLUG=<slug> [FOLDER=\\\"Company Name\\\"]\" && exit 1)",
+   "python departments/_tools/export_onboarding.py --slug \"$(SLUG)\" $(if $(FOLDER),--folder \"$(FOLDER)\",)"
+  ],
+  "client-link": [
+   "@test -n \"$(SLUG)\" || (echo \"Usage: make client-link SLUG=<slug> NAME=\\\"<name>\\\" [DEPTS=marketing,web-dev]\" && exit 1)",
+   "@test -n \"$(NAME)\" || (echo \"Usage: make client-link SLUG=<slug> NAME=\\\"<name>\\\" [DEPTS=marketing,web-dev]\" && exit 1)",
+   "python departments/_tools/generate_onboarding_link.py --slug \"$(SLUG)\" --name \"$(NAME)\" $(if $(DEPTS),--depts $(DEPTS),)"
+  ],
+  "companies": [
+   "@cat companies/registry.yaml"
+  ],
+  "company-info": [
+   "@test -n \"$(SLUG)\" || (echo \"Usage: make company-info SLUG=<slug>\" && exit 1)",
+   "python departments/_shared/marketing-oauth/scripts/resolve_company.py $(SLUG)"
+  ],
+  "dev-down": [
+   "cd product && docker compose -f docker-compose.dev.yml down"
+  ],
+  "dev-enable-dental-analytics": [
+   "@test -n \"$(SLUG)\" || (echo \"Usage: make dev-enable-dental-analytics SLUG=<slug> CONSULTANT_ID=<id>\" && exit 1)",
+   "@test -n \"$(CONSULTANT_ID)\" || (echo \"Usage: make dev-enable-dental-analytics SLUG=<slug> CONSULTANT_ID=<id>\" && exit 1)",
+   "cd product && python scripts/enable_dental_analytics.py --slug $(SLUG) --consultant-id $(CONSULTANT_ID)"
+  ],
+  "dev-logs": [
+   "cd product && docker compose -f docker-compose.dev.yml logs -f --tail=100"
+  ],
+  "dev-seed": [
+   "GOOGLE_CLOUD_PROJECT=otherapp $(DEV_PY) app/scripts/seed_local_stack.py"
+  ],
+  "dev-up": [
+   "@test -f ~/.config/gcloud/application_default_credentials.json || echo \"WARN: ADC not found. Emulator boot is fine without it; AI (Vertex) + Secret Manager need it -> gcloud auth application-default login\"",
+   "cd product && docker compose -f docker-compose.dev.yml up --build -d",
+   "@echo \"Waiting for backend health before seeding\u2026\"",
+   "@cd product && for i in $$(seq 1 60); do \\",
+   "if docker compose -f docker-compose.dev.yml exec -T backend python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health',timeout=2).status==200 else 1)\" >/dev/null 2>&1; then \\",
+   "echo \"backend healthy\"; break; \\",
+   "fi; \\",
+   "if [ $$i -eq 60 ]; then echo \"ERROR: backend did not become healthy in time (see: make dev-logs)\"; exit 1; fi; \\",
+   "sleep 2; \\",
+   "done",
+   "GOOGLE_CLOUD_PROJECT=otherapp $(DEV_PY) app/scripts/seed_local_stack.py",
+   "@echo \"Ready -> http://localhost:8202   (live logs: make dev-logs)\""
+  ],
+  "diff": [
+   "git diff"
+  ],
+  "e2e": [
+   "@docker compose -f app/docker-compose.dev.yml ps backend --format '{{.Status}}' 2>/dev/null | grep -q healthy || (echo \"Stack not up \u2014 run: make dev-up\" && exit 1)",
+   "cd product && $(E2E_ENV) npx playwright test --config playwright.local.config.js --workers=$(E2E_WORKERS) $(SPEC)"
+  ],
+  "e2e-full": [
+   "cd product && $(E2E_ENV) npx playwright test --config playwright.config.js --workers=$(E2E_WORKERS) $(SPEC)"
+  ],
+  "export": [
+   "@test -n \"$(SLUG)\" || (echo \"Usage: make export SLUG=<slug> [START_DATE=YYYY-MM-DD] [EXTRA_ARGS='--skip-ga4 ...']\" && exit 1)",
+   "bash departments/marketing/analytics/scripts/run_company_export.sh $(SLUG) $(START_DATE) $(EXTRA_ARGS)"
+  ],
+  "grant-access": [
+   "@test -n \"$(SLUG)\" || (echo \"Usage: make grant-access SLUG=<slug> [SERVICE=ads|ga4|gtm|gcp]\" && exit 1)",
+   "python departments/_tools/grant-consultant-access.py $(SLUG) $(if $(SERVICE),--service $(SERVICE),)"
+  ],
+  "grant-access-all": [
+   "python departments/_tools/grant-consultant-access.py --all"
+  ],
+  "help": [
+   "@echo \"\"",
+   "@echo \"  Product - AI-powered consulting operations\"",
+   "@echo \"\"",
+   "@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = \":.*?## \"}; {printf \"  \\033[36m%-20s\\033[0m %s\\n\", $$1, $$2}'",
+   "@echo \"\""
+  ],
+  "install-hooks": [
+   "@set -e; \\",
+   "REPO_ROOT=\"$$(git rev-parse --show-toplevel)\"; \\",
+   "HOOKS_SRC_DIR=\"$$REPO_ROOT/_scripts/git-hooks\"; \\",
+   "test -d \"$$HOOKS_SRC_DIR\" || (echo \"missing $$HOOKS_SRC_DIR\" && exit 1); \\",
+   "mkdir -p \"$$REPO_ROOT/.git/hooks\"; \\",
+   "for hook_src in \"$$HOOKS_SRC_DIR\"/*; do \\",
+   "test -f \"$$hook_src\" || continue; \\",
+   "hook_name=\"$$(basename \"$$hook_src\")\"; \\",
+   "hook_dst=\"$$REPO_ROOT/.git/hooks/$$hook_name\"; \\",
+   "cp \"$$hook_src\" \"$$hook_dst\"; \\",
+   "chmod +x \"$$hook_dst\"; \\",
+   "echo \"installed $$hook_name hook -> $$hook_dst\"; \\",
+   "done; \\",
+   "chmod +x \"$$REPO_ROOT/app/scripts/local_ci.sh\"; \\",
+   "if command -v pre-commit >/dev/null 2>&1; then \\",
+   "echo \"pre-commit already installed: $$(pre-commit --version)\"; \\",
+   "else \\",
+   "echo \"pre-commit not found; attempting: pip install pre-commit\"; \\",
+   "pip install --quiet pre-commit || pip3 install --quiet pre-commit || echo \"WARN: pre-commit install failed; install manually\"; \\",
+   "fi; \\",
+   "if [ -f \"$$REPO_ROOT/app/.pre-commit-config.yaml\" ] && command -v pre-commit >/dev/null 2>&1; then \\",
+   "( cd \"$$REPO_ROOT/product\" && pre-commit install ) || echo \"WARN: pre-commit install (product) failed\"; \\",
+   "fi; \\",
+   "echo \"hooks installed; run 'make ci' before every push\""
+  ],
+  "install-test-plugin": [
+   "$(VENV)/bin/python -m pip install --no-build-isolation -e scripts/ci/tia/pytest_slot_plugin"
+  ],
+  "lint": [
+   "ruff check --fix departments/ && ruff format departments/"
+  ],
+  "lint-check": [
+   "ruff check departments/ && ruff format --check departments/"
+  ],
+  "new-company": [
+   "@test -n \"$(SLUG)\" || (echo \"Usage: make new-company SLUG=<slug> FOLDER=\\\"<name>\\\"\" && exit 1)",
+   "@test -n \"$(FOLDER)\" || (echo \"Usage: make new-company SLUG=<slug> FOLDER=\\\"<name>\\\"\" && exit 1)",
+   "bash departments/_tools/scaffold-company.sh \"$(SLUG)\" \"$(FOLDER)\""
+  ],
+  "new-dept": [
+   "@test -n \"$(SLUG)\" || (echo \"Usage: make new-dept SLUG=<slug> DEPT=<department>\" && exit 1)",
+   "@test -n \"$(DEPT)\" || (echo \"Usage: make new-dept SLUG=<slug> DEPT=<department>\" && exit 1)",
+   "bash departments/_tools/scaffold-department.sh \"$(SLUG)\" \"$(DEPT)\""
+  ],
+  "oauth-check": [
+   "python departments/_shared/marketing-oauth/scripts/check_oauth_refresh.py"
+  ],
+  "oauth-consent": [
+   "python departments/_shared/marketing-oauth/scripts/oauth_suite.py"
+  ],
+  "push-doc": [
+   "@test -n \"$(SLUG)\" || (echo \"Usage: make push-doc SLUG=<slug> FILE=<path> TITLE=\\\"<title>\\\" [CAT=proposal|report|action-log|deliverable] [DEPT=marketing] [STATUS=draft|pending-approval|delivered]\" && exit 1)",
+   "@test -n \"$(FILE)\" || (echo \"FILE is required\" && exit 1)",
+   "@test -n \"$(TITLE)\" || (echo \"TITLE is required\" && exit 1)",
+   "python departments/_tools/push_document.py --slug \"$(SLUG)\" --file \"$(FILE)\" --title \"$(TITLE)\" $(if $(CAT),--category $(CAT),) $(if $(DEPT),--department $(DEPT),) $(if $(STATUS),--status $(STATUS),)"
+  ],
+  "status": [
+   "git status"
+  ],
+  "test-backend-fast": [
+   "@test -x \"$(CURDIR)/app/backend/.venv_py313_ci/bin/python\" || { echo \"test-backend-fast: app/backend/.venv_py313_ci is missing in this worktree; symlink it from the main checkout (see .claude/oversight/dev-runtime.md)\" >&2; exit 2; }",
+   "cd product && \"$(CURDIR)/app/backend/.venv_py313_ci/bin/python\" -m pytest backend/tests/ -m \"not integration\" -x --no-cov -q \\",
+   "--ignore=backend/tests/e2e_llm"
+  ],
+  "test-e2e-api": [
+   "bash app/scripts/local_ci_api_tests.sh"
+  ],
+  "test-e2e-real-llm": [
+   "cd product && npm run test:e2e:real-llm"
+  ],
+  "test-e2e-ui": [
+   "bash app/scripts/local_ci_ui_tests.sh"
+  ],
+  "test-frontend": [
+   "cd product && npm run test:coverage"
+  ],
+  "tree": [
+   "@echo \"=== Companies ===\"",
+   "@find . -maxdepth 1 -type d | sort | while IFS= read -r dir; do \\",
+   "dir=\"$${dir#./}\"; \\",
+   "[ \"$$dir\" = \".\" ] && continue; \\",
+   "if [ -d \"$$dir/onboarding\" ] || [ -d \"$$dir/departments\" ]; then \\",
+   "echo \"  $$dir/\"; \\",
+   "if [ -d \"$$dir/departments\" ]; then \\",
+   "find \"$$dir/departments\" -maxdepth 1 -type d | sort | while IFS= read -r dept; do \\",
+   "[ \"$$dept\" = \"$$dir/departments\" ] && continue; \\",
+   "echo \"    departments/$$(basename \"$$dept\")/\"; \\",
+   "done; \\",
+   "fi; \\",
+   "fi; \\",
+   "done"
+  ]
+ },
+ "package_scripts": {
+  "build": "vite build",
+  "build-storybook": "storybook build",
+  "dev": "vite",
+  "format:check": "prettier --check 'src/**/*.{js,jsx,ts,tsx}'",
+  "lint": "eslint .",
+  "lint:css": "stylelint 'src/styles/**/*.css'",
+  "playwright:all": "npm run test:e2e:prod:full",
+  "prebuild": "npm run tokens",
+  "preview": "vite preview",
+  "storybook": "storybook dev -p 6006",
+  "test": "vitest run",
+  "test:coverage": "vitest run --coverage",
+  "test:coverage:watch": "vitest --coverage",
+  "test:e2e": "playwright test",
+  "test:e2e:api": "playwright test --config=playwright.api.config.js",
+  "test:e2e:browser": "playwright test --config=playwright.browser.config.js",
+  "test:e2e:prod": "node scripts/run_prod_e2e.mjs",
+  "test:e2e:prod:full": "E2E_PROD_CONFIG=playwright.prod.full.config.ts node scripts/run_prod_e2e.mjs",
+  "test:e2e:real-llm": "playwright test --config=playwright.config.js --grep @real-llm",
+  "test:e2e:staging": "node scripts/run_staging_e2e.mjs",
+  "test:e2e:ui": "playwright test --config=playwright.config.js --grep-invert @real-llm",
+  "test:e2e:ui:interactive": "playwright test --ui",
+  "test:storybook": "test-storybook",
+  "test:watch": "vitest",
+  "tokens": "node ../design/build-tokens.mjs",
+  "tokens:check": "node ../design/build-tokens.mjs --check"
+ },
+ "precommit_hooks": {
+  "agent-rule-sync": {
+   "entry": "python3 scripts/hooks/check_agent_rule_sync.py",
+   "stages": null
+  },
+  "check-ad-egress-wording": {
+   "entry": "python3 scripts/hooks/check_ad_egress_wording.py --mode strict",
+   "stages": null
+  },
+  "check-added-large-files": {
+   "entry": null,
+   "stages": null
+  },
+  "check-branch-name": {
+   "entry": "python3 scripts/hooks/check_branch_name.py",
+   "stages": [
+    "pre-push"
+   ]
+  },
+  "check-citation-integrity": {
+   "entry": "python3 scripts/hooks/check_citation_integrity.py",
+   "stages": null
+  },
+  "check-commit-msg": {
+   "entry": "python3 scripts/hooks/check_commit_msg.py",
+   "stages": [
+    "commit-msg"
+   ]
+  },
+  "check-gate-deny-coverage": {
+   "entry": "python3 scripts/hooks/check_gate_deny_coverage.py",
+   "stages": null
+  },
+  "check-instruction-budget": {
+   "entry": "python3 scripts/hooks/check_instruction_budget.py",
+   "stages": [
+    "pre-commit"
+   ]
+  },
+  "check-instruction-budget-msg": {
+   "entry": "python3 scripts/hooks/check_instruction_budget.py",
+   "stages": [
+    "commit-msg"
+   ]
+  },
+  "check-json": {
+   "entry": null,
+   "stages": null
+  },
+  "check-logrecord-extra-keys": {
+   "entry": "python3 scripts/hooks/check_logrecord_extra_keys.py",
+   "stages": null
+  },
+  "check-merge-conflict": {
+   "entry": null,
+   "stages": null
+  },
+  "check-module-state": {
+   "entry": "python3 scripts/hooks/check_module_state.py",
+   "stages": null
+  },
+  "check-naming-conventions": {
+   "entry": "python3 scripts/hooks/check_naming_conventions.py",
+   "stages": null
+  },
+  "check-no-fabricated-issue-refs": {
+   "entry": "python3 scripts/hooks/check_no_fabricated_issue_refs.py",
+   "stages": null
+  },
+  "check-profile-and-skill-writers": {
+   "entry": "python3 scripts/hooks/check_profile_and_skill_writers.py",
+   "stages": null
+  },
+  "check-questionnaire-connector-ids": {
+   "entry": "python3 scripts/hooks/check_questionnaire_connector_ids.py",
+   "stages": null
+  },
+  "check-regex-match-dollar": {
+   "entry": "python3 scripts/hooks/check_regex_match_dollar.py",
+   "stages": null
+  },
+  "check-safety-core-parity": {
+   "entry": "python3 scripts/hooks/check_safety_core_parity.py",
+   "stages": null
+  },
+  "check-staged-scope": {
+   "entry": "python3 scripts/hooks/check_staged_scope.py",
+   "stages": null
+  },
+  "check-stripe-dict-semantics": {
+   "entry": "python3 scripts/hooks/check_stripe_dict_semantics.py",
+   "stages": null
+  },
+  "check-switch-register": {
+   "entry": "python3 scripts/hooks/check_switch_register.py --staged",
+   "stages": null
+  },
+  "check-yaml": {
+   "entry": null,
+   "stages": null
+  },
+  "commit-body-sections": {
+   "entry": "python3 scripts/hooks/commit_body_check.py",
+   "stages": [
+    "commit-msg"
+   ]
+  },
+  "detect-private-key": {
+   "entry": null,
+   "stages": null
+  },
+  "detect-secrets": {
+   "entry": null,
+   "stages": null
+  },
+  "end-of-file-fixer": {
+   "entry": null,
+   "stages": null
+  },
+  "hipaa-gate": {
+   "entry": "python3 scripts/hooks/hipaa_gate.py",
+   "stages": [
+    "commit-msg"
+   ]
+  },
+  "launch-plan-refresh": {
+   "entry": "python3 scripts/hooks/launch_plan_refresh_hook.py",
+   "stages": [
+    "pre-push"
+   ]
+  },
+  "launch-plan-structure": {
+   "entry": "python3 scripts/hooks/check_launch_plan_structure.py",
+   "stages": [
+    "pre-commit"
+   ]
+  },
+  "lockfile-sync": {
+   "entry": "python3 scripts/ci/check_lockfile_sync.py",
+   "stages": null
+  },
+  "no-cli-pathway-lint": {
+   "entry": "python3 scripts/hooks/no_cli_pathway_lint.py --mode strict",
+   "stages": null
+  },
+  "no-hardcoded-user-paths": {
+   "entry": "scripts/hooks/check_no_hardcoded_user_paths.sh",
+   "stages": null
+  },
+  "no-prompt-logging": {
+   "entry": "python3 scripts/hooks/no_prompt_logging.py",
+   "stages": null
+  },
+  "operator-hub-structure": {
+   "entry": "python3 scripts/gen_operator_hub.py --check",
+   "stages": [
+    "pre-commit"
+   ]
+  },
+  "pii-scan": {
+   "entry": "env PII_SCAN_SLUG_DENY=warn python3 scripts/hooks/pii_scan.py",
+   "stages": null
+  },
+  "ruff": {
+   "entry": null,
+   "stages": null
+  },
+  "ruff-format": {
+   "entry": null,
+   "stages": null
+  },
+  "skill-hardening-lint": {
+   "entry": "python3 scripts/hooks/skill_hardening_lint.py --strict",
+   "stages": null
+  },
+  "test-quality-lint": {
+   "entry": "python3 scripts/hooks/test_quality_lint.py",
+   "stages": null
+  },
+  "tokens-drift": {
+   "entry": "node design/build-tokens.mjs --check",
+   "stages": [
+    "pre-commit"
+   ]
+  },
+  "trailing-whitespace": {
+   "entry": null,
+   "stages": null
+  },
+  "workflow-hygiene": {
+   "entry": "python3 scripts/hooks/workflow_hygiene_lint.py",
+   "stages": null
+  }
+ },
+ "scripts": {
+  "scripts/ci/check_agent_registry_sync.py": {
+   "exists": true,
+   "flags": [
+    "--verbose"
+   ],
+   "path": "scripts/ci/check_agent_registry_sync.py"
+  },
+  "scripts/ci/check_ai_endpoint_coverage.py": {
+   "exists": true,
+   "flags": [],
+   "path": "scripts/ci/check_ai_endpoint_coverage.py"
+  },
+  "scripts/ci/check_company_role_hardcoded_sets.py": {
+   "exists": true,
+   "flags": [
+    "--check",
+    "--exclude",
+    "--exclude-dir",
+    "--list-test-fixtures"
+   ],
+   "path": "scripts/ci/check_company_role_hardcoded_sets.py"
+  },
+  "scripts/ci/check_design_literals.py": {
+   "exists": true,
+   "flags": [
+    "--abbrev-ref",
+    "--base",
+    "--batch",
+    "--cached",
+    "--count",
+    "--custom-prop",
+    "--diff-filter",
+    "--exclude-standard",
+    "--font-",
+    "--font-mono",
+    "--font-sans",
+    "--font-ui",
+    "--font-x",
+    "--json",
+    "--name-only",
+    "--no-renames",
+    "--others",
+    "--quiet",
+    "--repo",
+    "--short",
+    "--show-toplevel",
+    "--strict",
+    "--symbolic-full-name",
+    "--text-",
+    "--verify",
+    "-C",
+    "-line",
+    "-next-line",
+    "-z"
+   ],
+   "path": "scripts/ci/check_design_literals.py"
+  },
+  "scripts/ci/check_gcs_direct.py": {
+   "exists": true,
+   "flags": [
+    "--fix",
+    "--strict"
+   ],
+   "path": "scripts/ci/check_gcs_direct.py"
+  },
+  "scripts/ci/check_incident_regression.py": {
+   "exists": true,
+   "flags": [
+    "--collect-only",
+    "--list",
+    "-m",
+    "-q"
+   ],
+   "path": "scripts/ci/check_incident_regression.py"
+  },
+  "scripts/ci/check_kb_surface_parity.py": {
+   "exists": true,
+   "flags": [],
+   "path": "scripts/ci/check_kb_surface_parity.py"
+  },
+  "scripts/ci/check_lockfile_sync.py": {
+   "exists": true,
+   "flags": [
+    "--legacy-peer-deps"
+   ],
+   "path": "scripts/ci/check_lockfile_sync.py"
+  },
+  "scripts/ci/check_persona_prompt_parity.py": {
+   "exists": true,
+   "flags": [
+    "--caller",
+    "--check",
+    "--write"
+   ],
+   "path": "scripts/ci/check_persona_prompt_parity.py"
+  },
+  "scripts/ci/check_python_licenses.py": {
+   "exists": true,
+   "flags": [
+    "--format",
+    "--ignore-packages",
+    "--output-file"
+   ],
+   "path": "scripts/ci/check_python_licenses.py"
+  },
+  "scripts/ci/check_sales_pricing_parity.py": {
+   "exists": true,
+   "flags": [
+    "--check"
+   ],
+   "path": "scripts/ci/check_sales_pricing_parity.py"
+  },
+  "scripts/ci/check_test_fixture_slugs.py": {
+   "exists": true,
+   "flags": [
+    "--strict"
+   ],
+   "path": "scripts/ci/check_test_fixture_slugs.py"
+  },
+  "scripts/ci/check_venv_freshness.py": {
+   "exists": true,
+   "flags": [
+    "--dry-run",
+    "--quiet",
+    "--report",
+    "--upgrade",
+    "--upgrade-strategy",
+    "--venv-python",
+    "-c",
+    "-m",
+    "-r"
+   ],
+   "path": "scripts/ci/check_venv_freshness.py"
+  },
+  "scripts/ci/check_workflow_urls.py": {
+   "exists": true,
+   "flags": [],
+   "path": "scripts/ci/check_workflow_urls.py"
+  },
+  "scripts/ci/coverage_ratchet.py": {
+   "exists": true,
+   "flags": [
+    "--baseline",
+    "--coverage",
+    "--suite",
+    "--tolerance"
+   ],
+   "path": "scripts/ci/coverage_ratchet.py"
+  },
+  "scripts/ci/test_shards.py": {
+   "exists": true,
+   "flags": [
+    "--count",
+    "--durations-cache",
+    "--list",
+    "--min-seconds",
+    "--of",
+    "--orphans-only",
+    "--refresh-weights",
+    "--shard",
+    "--stats",
+    "--write-shards"
+   ],
+   "path": "scripts/ci/test_shards.py"
+  },
+  "scripts/ci/tia/run.py": {
+   "exists": true,
+   "flags": [
+    "--affected",
+    "--all",
+    "--base",
+    "--bucket",
+    "--budget-minutes",
+    "--ci",
+    "--cov",
+    "--cov-config",
+    "--cov-report",
+    "--event",
+    "--junit-dir",
+    "--junit-xml",
+    "--leg",
+    "--map",
+    "--maxWorkers",
+    "--mode",
+    "--no-node",
+    "--no-python",
+    "--node",
+    "--passWithNoTests",
+    "--paths",
+    "--print-buckets",
+    "--print-only",
+    "--python",
+    "--record",
+    "--run",
+    "--selection",
+    "--selection-json",
+    "--timeout",
+    "--verdicts",
+    "--workers",
+    "-m",
+    "-o",
+    "-z"
+   ],
+   "path": "scripts/ci/tia/run.py"
+  },
+  "scripts/hooks/check_branch_name.py": {
+   "exists": true,
+   "flags": [
+    "--short"
+   ],
+   "path": "scripts/hooks/check_branch_name.py"
+  },
+  "scripts/hooks/check_citation_integrity.py": {
+   "exists": true,
+   "flags": [
+    "--check-issues-live",
+    "--no-network",
+    "--update-baseline",
+    "-e",
+    "-f"
+   ],
+   "path": "scripts/hooks/check_citation_integrity.py"
+  },
+  "scripts/hooks/check_instruction_budget.py": {
+   "exists": true,
+   "flags": [
+    "--cached",
+    "--diff-filter",
+    "--git-common-dir",
+    "--hook-type",
+    "--name-only",
+    "--no-verify",
+    "--quiet",
+    "--repo-root",
+    "--short",
+    "--show-toplevel",
+    "--stage",
+    "--verify",
+    "-C",
+    "-e",
+    "-z"
+   ],
+   "path": "scripts/hooks/check_instruction_budget.py"
+  },
+  "scripts/local_ci.sh": {
+   "exists": true,
+   "flags": [
+    "--base",
+    "--baseline",
+    "--check",
+    "--ci",
+    "--compact",
+    "--config",
+    "--config-file",
+    "--cov",
+    "--cov-fail-under",
+    "--cov-report",
+    "--coverage",
+    "--desc",
+    "--disable-pip",
+    "--exclude",
+    "--excludePrivatePackages",
+    "--exit-code",
+    "--expect",
+    "--failOn",
+    "--format",
+    "--framework",
+    "--full",
+    "--generate",
+    "--grep",
+    "--help",
+    "--ids-out",
+    "--ignore-glob",
+    "--ignore-packages",
+    "--ignore-scripts",
+    "--ignore-vuln",
+    "--log",
+    "--log-opts",
+    "--mode",
+    "--no-cov",
+    "--no-e2e",
+    "--no-file-parallelism",
+    "--no-install",
+    "--no-merges",
+    "--noEmit",
+    "--of",
+    "--only",
+    "--orphan-list",
+    "--orphans-only",
+    "--out",
+    "--out-dir",
+    "--output-file",
+    "--persona-brand-color",
+    "--prefix",
+    "--production",
+    "--project",
+    "--quiet",
+    "--rc",
+    "--redact",
+    "--reporter",
+    "--retries",
+    "--severity-level",
+    "--show-toplevel",
+    "--skip-integration",
+    "--skip-lint",
+    "--skip-tests",
+    "--source",
+    "--strict",
+    "--suite",
+    "--summary",
+    "--tb",
+    "--test",
+    "--tilt",
+    "--timeout",
+    "--venv-python",
+    "--verify-rerun",
+    "--version",
+    "--write-shards",
+    "--yes",
+    "-E",
+    "-G",
+    "-S",
+    "-a",
+    "-c",
+    "-d",
+    "-e",
+    "-f",
+    "-g",
+    "-h",
+    "-m",
+    "-n",
+    "-o",
+    "-p",
+    "-q",
+    "-r",
+    "-s",
+    "-t",
+    "-u",
+    "-v",
+    "-w",
+    "-x",
+    "-z"
+   ],
+   "path": "app/scripts/local_ci.sh"
+  },
+  "scripts/local_ci_api_tests.sh": {
+   "exists": true,
+   "flags": [
+    "--company-slug",
+    "--config",
+    "--email",
+    "--password-env",
+    "--reporter",
+    "-d",
+    "-f",
+    "-z"
+   ],
+   "path": "app/scripts/local_ci_api_tests.sh"
+  },
+  "scripts/local_ci_ui_tests.sh": {
+   "exists": true,
+   "flags": [
+    "--company-slug",
+    "--config",
+    "--email",
+    "--grep-invert",
+    "--password-env",
+    "--reporter",
+    "--with-deps",
+    "-d",
+    "-f",
+    "-z"
+   ],
+   "path": "app/scripts/local_ci_ui_tests.sh"
+  }
+ }
+}

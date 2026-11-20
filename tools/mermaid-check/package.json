@@ -1,0 +1,11 @@
+{
+  "name": "mermaid-check",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Parses every ```mermaid block in every tracked Markdown file with the pinned Mermaid parser (CAR-6, criterion 2.3). Run by scripts/ci_layout.sh.",
+  "type": "module",
+  "dependencies": {
+    "jsdom": "25.0.1",
+    "mermaid": "11.4.1"
+  }
+}

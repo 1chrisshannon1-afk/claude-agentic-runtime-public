@@ -1,0 +1,17 @@
+{
+  "product_repo": "/path/to/product_repo",
+  "ops_repo": "/path/to/ops_repo",
+  "slug_product": "prod",
+  "slug_ops": "ops",
+  "prime_app": "example-app",
+  "project_owner": "example-org",
+  "gh_repo_product": "example-org/product-repo",
+  "gh_repo_ops": "example-org/ops-repo",
+  "ledger_rel_product": "docs/example_ledger.json",
+  "ledger_rel_ops": "plans/example_ledger.json",
+  "ranked_glob_product": "product_state_[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].html",
+  "ranked_glob_ops": "ops_state_[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].html",
+  "dashboard_repo_slug": "product-repo",
+  "dashboard_loop_jsonl_rel": "path/in/repo/to/loop.jsonl",
+  "dashboard_golden_rel": "path/in/repo/to/golden.json"
+}

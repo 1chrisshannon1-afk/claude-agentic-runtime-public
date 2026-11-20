@@ -1,0 +1,2 @@
+# The diagrams gallery page inlines the 2.6 MB Mermaid build (CAR-113): mark it generated so GitHub collapses its diff.
+docs/diagrams.html linguist-generated=true

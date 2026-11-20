@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""coordinator: the one coordinator session's record (lib/coordinator_role.py). Operator 2026-10-29, D-159.
+
+    coordinator status     the live coordinator (pid, session, name, since), or "none"; exit 0 either way
+    coordinator whoami     exit 0 when the session running this command is the live coordinator, 1 when it is not
+    coordinator release    remove the record, ending the lockdown without closing the session. Refused inside any
+                           Claude Code session: a person runs it in a terminal. Closing the session ends it too.
+
+A session becomes the coordinator only by typing `/coordinator` (hooks/coordinator-register.py records it); the guard
+is hooks/coordinator-guard.py. Role: ~/.claude/commands/coordinator.md.
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib"))
+import coordinator_role as cr  # noqa: E402
+
+
+def main(argv):
+    cmd = argv[0] if argv else "status"
+    if cmd in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    if cmd == "status":
+        recs = cr.live_records()
+        if not recs:
+            print("coordinator: none live")
+            return 0
+        for pid, rec in recs:
+            reg = cr.registry(pid) or {}
+            print("coordinator: pid %d, session %s%s, named %r, registered %s" % (
+                pid, (rec or {}).get("session_id", "UNREADABLE RECORD"),
+                " (now %s)" % reg.get("sessionId") if rec and reg.get("sessionId") not in (None, rec.get("session_id"))
+                else "", reg.get("name"), (rec or {}).get("registered_at")))
+        return 0
+    if cmd == "whoami":
+        chain = cr.ancestors() or []
+        mine = [p for p, _ in cr.live_records() if p in chain]
+        print("this session is the coordinator (pid %d)" % mine[0] if mine else "this session is not the coordinator")
+        return 0 if mine else 1
+    if cmd == "release":
+        if cr.inside_claude_session():
+            print("coordinator release: refused inside a Claude Code session. Close the coordinator session (that ends "
+                  "the role), or run this yourself in a terminal.", file=sys.stderr)
+            return 2
+        gone = 0
+        for pid, _ in cr.records():
+            try:
+                os.remove(os.path.join(cr.STATE, "coordinator-%d.json" % pid))
+                gone += 1
+            except OSError as e:
+                print("coordinator release: %s" % e, file=sys.stderr)
+        print("coordinator: %d record(s) removed; the guard is off until the next /coordinator" % gone)
+        return 0
+    print("coordinator: unknown command %r\n\n%s" % (cmd, __doc__.strip()), file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,1108 @@
+#!/usr/bin/env python3
+"""runtime-mirror: report drift between ~/.claude and its install record, and generate the public runtime repo from
+the private one at the installed sha. Commits in the public clone locally; never pushes; never writes the private
+clone (CAR-3, plan revision 3: steps 4-7, A9-A12, A15, A17).
+
+  runtime-mirror status                       the install record, drift, and each target: current, would change, BLOCKED
+  runtime-mirror sync [--target NAME] [--dry-run]   report drift; generate, scrub, gate, test and commit the public clone
+  runtime-mirror fingerprint                  what the Stop hook compares
+  runtime-mirror map --repo <clone> [--check] write docs/runtime-map.md in a clone of the private repo (or check it)
+
+Operator, 2026-10-29: "i dont wan tto have to remember to keep those two repos up to date."
+
+Direction. Files of ours reach ~/.claude only through a lane: live/ in the private repo, merged, then
+runtime-install. This tool never copies anything out of ~/.claude. An owned file whose bytes differ from the install
+record is reported as drift (`drift: <path> (installed <sha>)`, `drift: <path> (held, installed <sha>)`,
+`drift: <path> (deleted in place)`), and an owned file the record does not know as `unrecorded: <path>`; a lane brings
+them in with scripts/live_seed.py --rebase. What is ours is live/lib/owned_paths.py's rule (the same module the
+installer uses); the private repo is the registered CAR checkout (<~/.claude>/lanes/repos/CAR.json); the record is
+<~/.claude>/state/runtime-install/installed.json. While an install journal is `in-progress` and an install holds the
+lock, status and sync say `install in progress`, report no drift and generate nothing (A12). The mirror never WAITS on
+the install lock (A12 as amended by A31.3): it takes one non-blocking probe of it (runtime_install.lock_probe), and an
+in-progress journal with the lock free, re-read under the probe, is a crashed install: `crashed install: run
+runtime-install`, no drift reported, nothing generated. A journal the installer would refuse is `install journal
+refused`, never a crashed install, whatever the lock's state. With no record yet: `no install record`, and the
+public generation is BLOCKED `no install yet`.
+
+The public target is generated from the private clone at the record's sha (BLOCKED `sha not present; fetch` when the
+clone lacks it): live/<path> for each MANIFEST line, live/README.md, docs/runtime-map.md and
+docs/lane-control-plane/our-changes.md, all read with `git show <sha>:...`, minus every path the private-by-rule list
+(docs/runtime-mirror/private-by-rule.json at that sha) names: an exact path, a folder ending in /, or an fnmatch
+glob, the one matcher scripts/public_tree.py uses too (private_list, listed). A listed live/ file stays in MANIFEST
+and is installed into ~/.claude; it is only not published. A missing, unparsable or empty list blocks (CAR-6 fix PR 1;
+D-167: Jim Shannon's package files never ship, even ones we changed). The rest are scrubbed by the config's
+replacements and then the repo's own (docs/runtime-mirror/scrub.json at that sha); the replacements apply to paths as
+well as contents (A9). Then every scrubbed path and every content is checked against the secret patterns and the
+config's forbidden patterns, Python must compile and JSON parse, the register check runs (the change register copy at
+that sha, docs/lane-control-plane/REGISTER.md, against the page at that sha), and the package-text guard runs
+(package_text_hits): a published file sharing 4 consecutive non-blank lines of at least 200 characters with a package
+file (docs/lane-control-plane/package-files.json at that sha, read from the ~/.claude and ~/.codex the caller names)
+blocks, and a guard that compared no package file blocks too. Any problem blocks everything
+and names the file (fail closed). It writes only under the public clone's live/ and those two docs, removes what
+the generated set no longer holds there (and the retired lane-additions/; a docs page the list comes to name is
+removed too, matched by its exact path), runs
+`python3 -m pytest live/tests -q -p no:cacheprovider -m "not live_machine and not private_repo"` in the clone, and
+commits locally. A refusal writes ~/.claude/state/runtime-mirror/BLOCKED-<target>.md (file, line and pattern name,
+never the matched text). Config keys `manifest`, `extra`, `targets.*.test` and any `private` target are ignored
+with a note.
+
+Config: ~/.claude/runtime-mirror/config.json (RUNTIME_MIRROR_CONFIG overrides): machine-local, it holds the forbidden
+and secret patterns and is never published; docs/runtime-mirror.example.json in the repo shows its shape.
+RUNTIME_MIRROR_CODEX overrides the ~/.codex the package-text guard reads (RUNTIME_MIRROR_CLAUDE does ~/.claude's).
+Trigger: hooks/runtime-mirror-trigger.py on Stop.
+"""
+import datetime
+import fnmatch
+import hashlib
+import json
+import os
+import py_compile
+import re
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "lib"))
+import owned_paths as op  # noqa: E402
+import runtime_install as ri  # noqa: E402  (the whole-journal check, A28)
+
+HOME = os.path.expanduser("~")
+CLAUDE = os.environ.get("RUNTIME_MIRROR_CLAUDE") or os.path.join(HOME, ".claude")
+CONFIG = os.environ.get("RUNTIME_MIRROR_CONFIG") or os.path.join(CLAUDE, "runtime-mirror", "config.json")
+STATE = os.environ.get("RUNTIME_MIRROR_STATE") or os.path.join(CLAUDE, "state", "runtime-mirror")
+CODEX = os.environ.get("RUNTIME_MIRROR_CODEX") or os.path.join(HOME, ".codex")
+
+PUBLIC_TEST = 'python3 -m pytest live/tests -q -p no:cacheprovider -m "not live_machine and not private_repo"'
+PAGE = "docs/lane-control-plane/our-changes.md"
+REGISTER_COPY = "docs/lane-control-plane/REGISTER.md"
+MAP = "docs/runtime-map.md"
+SCRUB_RULES = "docs/runtime-mirror/scrub.json"
+PRIVATE_LIST = "docs/runtime-mirror/private-by-rule.json"
+PACKAGE_FILES = "docs/lane-control-plane/package-files.json"
+# The package-text guard's window: this many consecutive non-blank lines, whitespace-normalised, carrying at least this
+# many characters. Measured on the tree at 1322405 (CAR-6 fix PR 1 plan, revision 2): 4 files hit, no false
+# positive; 2 lines and 100 characters brought false positives and still missed what 4/200 missed.
+WINDOW_LINES = 4
+WINDOW_CHARS = 200
+KEPT = "kept private"
+DOCS = (MAP, PAGE)
+TOP_FILES = ["CLAUDE.md", "lane-rules.md", "grooming.md", "ticket-criteria.md", "statusline.sh", "settings.json",
+             "decisions.md", "decisions-ledger.md", "claude-md-ledger.md"]
+PRIVATE_RECORDS = {"decisions.md", "decisions-ledger.md", "claude-md-ledger.md"}
+SECRETS = [
+    ("private key", r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    ("Anthropic or OpenAI key", r"\bsk-(?:ant-)?[A-Za-z0-9_-]{24,}"),
+    ("GitHub token", r"\bgh[pousr]_[A-Za-z0-9]{30,}"),
+    ("AWS key", r"\bAKIA[0-9A-Z]{16}\b"),
+    ("Google API key", r"\bAIza[0-9A-Za-z_-]{35}\b"),
+    ("Slack token", r"\bxox[abposr]-[A-Za-z0-9-]{10,}"),
+    # A format pattern, like the key formats above, so it fails closed on every target whatever its scrub flag (CAR-3,
+    # plan A31.2, M2). docs/runtime-mirror/scrub.json replaces a channel ID first; this catches one that rule missed.
+    # Its replacement, UC_CHANNEL_ID_REDACTED, is 22 characters, so it can never match here.
+    ("YouTube channel ID", r"\bUC[A-Za-z0-9_-]{22}\b"),
+]
+# A change-register row id: A…, B… or B-T…, optionally "(TICKET …)" and an "update…"/"note…" tail (W2).
+ROW = re.compile(r"^\| \**((?:B-T|[AB])[0-9]+(?:\.[0-9]+)?)\**(?: \([^)|]*\))?(?: (?:update|note)\b[^|]*)? *\|")
+
+
+class Blocked(Exception):
+    pass
+
+
+class CloneBusy(Blocked):
+    """The clone is on another branch or has uncommitted changes: worth retrying once it is free."""
+
+
+BUSY_MARK = "Reason: the clone was busy."
+
+
+# ------------------------------------------------------------------------------------------------- helpers
+def log(msg):
+    os.makedirs(STATE, exist_ok=True)
+    line = "%s %s" % (datetime.datetime.now().astimezone().isoformat(timespec="seconds"), msg)
+    with open(os.path.join(STATE, "sync.log"), "a") as f:
+        f.write(line + "\n")
+    return line
+
+
+def load_config():
+    with open(CONFIG) as f:
+        cfg = json.load(f)
+    for name, t in cfg.get("targets", {}).items():
+        if not re.fullmatch(r"[a-z0-9-]+", name):
+            raise SystemExit("runtime-mirror: bad target name %r" % name)
+        t["clone"] = os.path.expanduser(t["clone"])
+    return cfg
+
+
+def config_notes(cfg):
+    """What the drift-only mirror ignores in a config written for the copying one."""
+    notes = []
+    for key in ("manifest", "extra"):
+        if cfg.get(key):
+            notes.append("note: config `%s` is ignored (the mirror no longer copies from ~/.claude)" % key)
+    for name, t in cfg.get("targets", {}).items():
+        if name == "private":
+            notes.append("note: target `private` is ignored (nothing is written to the private clone)")
+        elif t.get("test"):
+            notes.append("note: target `%s` test is ignored; the clone runs: %s" % (name, PUBLIC_TEST))
+    return notes
+
+
+def git(clone, *args, check=True, binary=False):
+    p = subprocess.run(["git", "-C", clone] + list(args), capture_output=True, text=not binary)
+    if check and p.returncode != 0:
+        err = p.stderr if not binary else p.stderr.decode("utf-8", "replace")
+        raise Blocked("git %s failed: %s" % (" ".join(args[:2]), (err or "").strip()[:300]))
+    return p.stdout
+
+
+def read(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def private_clone():
+    """The registered CAR checkout (the same value `lane-config value CAR checkout` prints)."""
+    try:
+        with open(os.path.join(CLAUDE, "lanes", "repos", "CAR.json")) as f:
+            return os.path.expanduser(json.load(f)["checkout"])
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def install_record():
+    try:
+        with open(os.path.join(CLAUDE, "state", "runtime-install", "installed.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+CRASHED = "crashed install: run runtime-install"
+
+
+def journal_state():
+    """(state, refused lines, crashed attempts). state is "installing", "crashed" or None.
+
+    Never waits on the install lock (A12, amended by A31.3): one non-blocking probe (runtime_install.lock_probe). Held,
+    or no lock file at all: an install is running ("installing"). Free: the journals re-read while holding it; any
+    still in progress belong to an install that died (SIGKILL, a power cut): "crashed", and runtime-install rolls them
+    back (exit 18). The probe releases the lock before journal_rules runs git. An in-progress journal that fails the
+    installer's whole-journal check (A28, A30: held to the forward install's rules, the reviewed set read from the
+    registered checkout's history), or one a rollback left with refused entries, is never installing or crashed: it is
+    reported as `install journal refused: <path>`, so a stuck journal never hides drift (B4b), and a refused journal
+    outranks a crashed one (runtime-install refuses, exit 12, before it resumes anything)."""
+    found = ri.in_progress_journals(CLAUDE)
+    if not found:
+        return None, [], []
+    held, reread = ri.lock_probe(CLAUDE)
+    if held is False:
+        found = reread
+        if not found:
+            return None, [], []
+    package = package_list()
+    rules, why = None, None
+    repo = private_clone()
+    if package is None:
+        why = "the package list cannot be read to check it"
+    elif not repo:
+        why = "the registered checkout is unknown, so the reviewed history cannot be read to check it"
+    else:
+        try:
+            rules = ri.journal_rules(repo, CLAUDE, package, ri.AGENTS_PREFIX)
+        except ri.Refused as e:
+            why = "it cannot be checked: %s" % (e.lines[0] if e.lines else "refused")
+    valid, refused = [], []
+    for attempt_dir, j in found:
+        where = os.path.relpath(os.path.join(attempt_dir, "journal.json"), CLAUDE)
+        try:
+            if j is None:
+                raise ri.Refused(ri.BADPATH, "it cannot be read as JSON")
+            if rules is None:
+                raise ri.Refused(ri.BADPATH, why)
+            ri.check_journal(CLAUDE, attempt_dir, j, rules)
+            if j.get("refused"):
+                raise ri.Refused(ri.BADPATH, "a rollback left %s in place for a person (D-153)"
+                                 % ", ".join(str(p) for p in j["refused"]))
+            valid.append(os.path.relpath(attempt_dir, CLAUDE))
+        except ri.Refused as e:
+            refused.append("install journal refused: %s (%s)" % (where, e.lines[0] if e.lines else "refused"))
+    if not valid:
+        return None, refused, []
+    if held is not False:
+        return "installing", refused, []
+    if refused:
+        return None, refused, []
+    return "crashed", refused, sorted(valid)
+
+
+def install_in_progress():
+    """True while a runtime-install journal that passes the whole-journal check says in-progress and an install holds
+    the lock (or no lock file exists)."""
+    return journal_state()[0] == "installing"
+
+
+def package_list():
+    try:
+        return op.package_paths(CLAUDE)
+    except (OSError, ValueError):
+        return None
+
+
+# ---------------------------------------------------------------------------------------------------- drift
+def drift():
+    """(state, lines). state: "installing", "crashed", "no-record", "no-package-list" or "ok". Paths are compared in
+    canonical form (A22); a name under an owned folder that is not in canonical form is reported `noncanonical:`
+    (A23). A crashed install reports no drift: its half-written files are runtime-install's to roll back."""
+    jstate, refused, _crashed = journal_state()
+    if jstate == "installing":
+        return "installing", ["install in progress"] + refused
+    if jstate == "crashed":
+        return "crashed", [CRASHED]
+    record = install_record()
+    if not record:
+        return "no-record", refused + ["no install record"]
+    package = package_list()
+    if package is None:
+        return "no-package-list", refused + ["cannot read lanes/installed.json: owned files unknown"]
+    lines = list(refused)
+    files = record.get("files", {})
+    known = {op.canon(r) for r in files}
+    for rel in sorted(files):
+        entry = files[rel]
+        path = os.path.join(CLAUDE, rel)
+        if "held" in entry:
+            lines.append("drift: %s (deleted in place)" % rel if entry["held"] is None
+                         else "drift: %s (held, installed %s)" % (rel, entry["sha"]))
+        elif not os.path.exists(path):
+            lines.append("drift: %s (deleted in place)" % rel)
+        elif op.sha256_file(path) != entry["sha"]:
+            lines.append("drift: %s (installed %s)" % (rel, entry["sha"]))
+    owned, noncanon = op.walk_owned(CLAUDE, package)
+    for rel in owned:
+        if op.canon(rel) not in known:
+            lines.append("unrecorded: %s" % rel)
+    lines += ["noncanonical: %s" % rel for rel in noncanon]
+    return "ok", lines
+
+
+def drift_key(lines):
+    """A hash of the set of drifted paths, so the Stop hook says it once per changed set (A15)."""
+    paths = sorted(ln.split(" ", 2)[1] for ln in lines if ln.startswith(("drift:", "unrecorded:", "noncanonical:")))
+    return hashlib.sha256("\n".join(paths).encode()).hexdigest() if paths else None
+
+
+def fingerprint(cfg):
+    """The installed sha and attempt, the config bytes, and mtime and size of every owned file, recorded or not
+    (plan revision 2 step 4, narrowed by A15: nothing else is fingerprinted). A hand edit, a new owned file, a
+    deleted one and an install each change it."""
+    h = hashlib.sha256()
+    rec = install_record() or {}
+    h.update(("record %s %s\n" % (rec.get("sha"), rec.get("attempt"))).encode())
+    package = package_list() or frozenset()
+    paths = [os.path.join(CLAUDE, r) for r in op.owned_files(CLAUDE, package)]
+    paths += [os.path.join(CLAUDE, r) for r in rec.get("files", {})]
+    for p in sorted(set(paths)):
+        try:
+            st = os.stat(p)
+            h.update(("%s %d %d\n" % (p, st.st_mtime_ns, st.st_size)).encode())
+        except OSError:
+            h.update(("%s missing\n" % p).encode())
+    h.update(read(CONFIG))
+    return h.hexdigest()
+
+
+# ---------------------------------------------------------------------------------------------- runtime map
+def describe_text(text, rel):
+    """One line saying what a file does: an agent's or skill's description, a module docstring, a script's first
+    comment, or a page's first heading, with the private decision and ticket ids taken out (CAR-68: a published page
+    carries no D-nnn or CAR-nn id; the file's own header keeps them)."""
+    return _strip_ids(_describe(text, rel))
+
+
+IDS = re.compile(r"\b(?:D-[0-9]{3}|CAR-[0-9]+)\b")
+
+
+def _strip_ids(text):
+    """The line without its D-nnn and CAR-nn ids. A bracketed citation that opens with an id ("(CAR-3, plan revision
+    3, A7)") goes whole, since what follows the id only locates it in that ticket; a leading "CAR-5 criterion 3f:"
+    goes whole too; any other id goes on its own, with the separators and empty brackets it leaves."""
+    if not IDS.search(text):
+        return text
+    text = re.sub(r"\s*[(\[](?:D-[0-9]{3}|CAR-[0-9]+)\b[^()\[\]]*(?:[)\]]|$)", "", text)
+    text = re.sub(r"^(?:D-[0-9]{3}|CAR-[0-9]+)\b[^:.]{0,40}:\s*", "", text)
+    text = IDS.sub("", text)
+    text = re.sub(r"\s*[(\[][\s,;/:&+]*(?:and)?[\s,;/:&+]*[)\]]", "", text)
+    text = re.sub(r"\s+([,.;:!?])", r"\1", text)
+    text = re.sub(r"([,;])(?:\s*(?:and\s+)?[,;.])+", r"\1", text)
+    return re.sub(r"\s{2,}", " ", text).strip()
+
+
+def _describe(text, rel):
+    m = re.match(r"---\n(.*?)\n---", text, re.S)
+    if m:
+        d = re.search(r"^description:\s*(.*(?:\n[ \t]+.*)*)", m.group(1), re.M)
+        if d:
+            return _sentence(re.sub(r"^[|>]-?\s*", "", d.group(1).strip()).strip("\"'"))
+    if rel.endswith(".py") or text.startswith("#!/usr/bin/env python"):
+        m = re.match(r'(?:#![^\n]*\n)?(?:#[^\n]*coding[^\n]*\n)?\s*(?:"""|\'\'\')(.*?)(?:"""|\'\'\'|\n\n)', text, re.S)
+        if m:
+            return _sentence(m.group(1))
+    lines = text.splitlines()
+    if rel.endswith(".md"):
+        for ln in lines:
+            if ln.startswith("#"):
+                return _sentence(ln.lstrip("# "))
+        return ""
+    comment = []
+    for ln in lines[1 if lines and lines[0].startswith("#!") else 0:]:
+        s = ln.strip()
+        if s.startswith("#") and not s.startswith("#!"):
+            comment.append(s.lstrip("# "))
+        elif comment or s:
+            break
+    return _sentence(" ".join(comment))
+
+
+def _sentence(text):
+    text = re.sub(r"\s+", " ", text).strip()
+    m = re.match(r"(.{20,}?[.!?])(\s|$)", text)
+    text = m.group(1) if m else text
+    return (text[:197] + "...") if len(text) > 200 else text
+
+
+def runtime_map(clone):
+    """docs/runtime-map.md for a clone of the private repo: one row per file of ours. Shipped rows come from the clone's
+    live/MANIFEST (described from the file in live/); kept-private rows are the MANIFEST files the private-by-rule
+    list names (installed here, never published: they carry package text, or import a file that does, D-167; each
+    row points at the list for its reason); the described section counts the external package's files by folder
+    (never naming one per row, never their content: CAR-68) and names the top-level files of ~/.claude that are not
+    ours. The published map carries no decision or ticket id and no author name: the README credits the package.
+    The list is read from the clone's working tree, the same place as its MANIFEST, so a map regenerated in a lane
+    matches that lane's list; a missing, unparsable or empty list blocks, as it does in build()."""
+    with open(os.path.join(clone, "live", "MANIFEST")) as f:
+        manifest = op.parse_manifest(f.read())
+    try:
+        with open(os.path.join(clone, PRIVATE_LIST), encoding="utf-8") as f:
+            entries = private_list(json.load(f))
+    except OSError:
+        raise Blocked("%s is missing in %s: the map cannot tell what is kept private" % (PRIVATE_LIST, clone))
+    except (UnicodeDecodeError, ValueError) as e:
+        raise Blocked("%s in %s is not valid JSON (%s)" % (PRIVATE_LIST, clone, e))
+    kept = [m for m in manifest if listed("live/" + m[2], entries)]
+    manifest = [m for m in manifest if not listed("live/" + m[2], entries)]
+    try:
+        with open(os.path.join(CLAUDE, "lanes", "installed.json")) as f:
+            installed = json.load(f).get("files", {})
+    except (OSError, ValueError):
+        raise SystemExit("runtime-mirror map: cannot read %s/lanes/installed.json" % CLAUDE)
+    package = sorted(k[len("~/.claude/"):] for k in installed if k.startswith("~/.claude/"))
+    out = ["# Runtime map", "",
+           "Generated by `runtime-mirror map`; do not edit by hand. One row per file of ours in the author's `~/.claude`, and the external package's files counted by folder:",
+           "", "- **shipped**: a file of ours, in this repository under `live/` at the same relative path.",
+           "- **%s**: installed in the author's `~/.claude` and not published here, because it carries text from "
+           "the external package (a file its tooling generates, or a file of ours that quotes it), or is a file of "
+           "ours that needs one that does to run." % KEPT,
+           "- **described**: not shipped. The external package's files are counted by folder, not listed; a "
+           "private record or a machine file is named.", "",
+           "## Shipped (%d)" % len(manifest), "", "| Path | Status | What it does |", "|---|---|---|"]
+    for _mode, _sha, rel in manifest:
+        try:
+            text = read(os.path.join(clone, "live", rel)).decode("utf-8")
+        except (OSError, UnicodeDecodeError):
+            text = ""
+        out.append("| `live/%s` | shipped | %s |" % (rel, describe_text(text, rel).replace("|", "\\|")))
+    out += ["", "## Kept private (%d)" % len(kept), "", "| Path | Status | Why |", "|---|---|---|"]
+    for _mode, _sha, rel in kept:
+        out.append("| `live/%s` | %s | listed private by rule, with its reason, in `%s`; installed here, not "
+                   "published |" % (rel, KEPT, PRIVATE_LIST))
+    tops = [n for n in TOP_FILES if os.path.exists(os.path.join(CLAUDE, n)) and n not in package]
+    folders = {}
+    for rel in package:                                  # counted by folder: no package file is named one per row
+        folder = "~/.claude/" + (os.path.dirname(rel) + "/" if os.path.dirname(rel) else "")
+        folders[folder] = folders.get(folder, 0) + 1
+    out += ["", "## Described (%d)" % (len(package) + len(tops)), "",
+            "The **Lane Control Plane** is an external package: the lane system this runtime runs on, installed "
+            "separately into `~/.claude`, and not part of this repository. Its %d files under `~/.claude` are "
+            "described here and not shipped. The [Lane Control Plane pages](lane-control-plane/README.md) "
+            "describe each part of the lane system, and "
+            "[the list of files not included](lane-control-plane/files-not-included.md) names every package "
+            "file left out of this repository, with what it does and the section that describes it; "
+            "`lane-control-plane/our-changes.md`, kept private, lists what we changed or added." %
+            len(package), "", "| Folder | External package files |", "|---|---|"]
+    for folder in sorted(folders):
+        out.append("| `%s` | %d |" % (folder, folders[folder]))
+    if tops:
+        out += ["", "Other files of the author's `~/.claude` named here and not shipped:", "",
+                "| Path | Status | Owner |", "|---|---|---|"]
+    for n in tops:
+        out.append("| `~/.claude/%s` | described | %s |" % (
+            n, "private record: named here, never published" if n in PRIVATE_RECORDS else "machine file, not ours"))
+    return ("\n".join(out) + "\n").encode()
+
+
+def map_rows(text):
+    """[(path, status)] from a runtime map."""
+    return re.findall(r"^\| `([^`]+)` \| (shipped|%s|described) \|" % KEPT, text, re.M)
+
+
+def cmd_map(args):
+    if "--repo" not in args or args.index("--repo") + 1 >= len(args):
+        print("usage: runtime-mirror map --repo <clone> [--check]", file=sys.stderr)
+        return 2
+    clone = os.path.expanduser(args[args.index("--repo") + 1])
+    try:
+        new = runtime_map(clone)
+    except Blocked as e:
+        print("runtime-mirror map: BLOCKED (%s)" % e, file=sys.stderr)
+        return 1
+    path = os.path.join(clone, MAP)
+    if "--check" in args:
+        try:
+            same = read(path) == new
+        except OSError:
+            same = False
+        print("%s is %s" % (MAP, "current" if same else "stale: run runtime-mirror map --repo %s" % clone))
+        return 0 if same else 1
+    with open(path, "wb") as f:
+        f.write(new)
+    print("wrote %s (%d rows)" % (path, len(map_rows(new.decode()))))
+    return 0
+
+
+# ---------------------------------------------------------------------------------------------------- gates
+def scrub(text, replacements):
+    for pat, rep in replacements:
+        text = re.sub(pat, rep, text)
+    return text
+
+
+def scrub_path(path, replacements):
+    """(scrubbed path, None), or (scrubbed path, problem) when the scrubbed path could leave the clone or reach its
+    git directory (CAR-6 fix PR 4, F1). The one function that turns a source path into a destination path: build()
+    here and scripts/public_tree.py's compose() both call it, so the destination and the membership check agree.
+    Refused: a path that is not in owned_paths' canonical form (op.form_error, A23: empty, a leading or trailing
+    slash, so never absolute; an empty, `.` or `..` part; not equal to NFC(normpath); a control character), and a
+    path with any part equal to `.git` in op.canon's form (case-folded, NFC), in any position, as git refuses one. A
+    leading `~` is allowed: os.path.join never expands it. Rejected alternative: checking only the final write,
+    which leaves the compare reads, the exists check and the rollback unlink joining the same escaping path."""
+    out = scrub(path, replacements)
+    why = op.form_error(out)
+    if why is None and any(op.canon(part) == ".git" for part in out.split("/")):
+        why = "a `.git` part (the clone's git directory)"
+    if why is None:
+        return out, None
+    return out, "%s: scrubs to %r, which is refused as a destination (%s); nothing is written" % (path, out, why)
+
+
+def inside(root, rel):
+    """os.path.join(root, rel), refused (Blocked) unless its real path, every symlink resolved, lies strictly under
+    root's real path (CAR-6 fix PR 4, F1). Called at every filesystem join of a destination path, before the read,
+    write or unlink it feeds, so a symlink tracked in the clone (live/x -> a folder outside) never carries a write,
+    an overwrite or a rollback's unlink outside the clone. scrub_path refuses the escaping spellings first; this is
+    the check that also holds against a link already in the clone.
+    "Under" is decided by the disk, not the spelling (round 1, Codex P2): realpath keeps a link target's own spelling,
+    and the Mac's disk takes two spellings that differ only in case for one folder (owned_paths' path identity,
+    A22). So when the spellings differ, an existing ancestor of the resolved path must be the root itself by file
+    identity (os.path.samestat: device and inode), as scripts/ci_layout.sh's safety rail compares. Rejected: comparing
+    op.canon spellings, which on a case-sensitive disk would accept a different folder spelt like the root."""
+    full = os.path.join(root, rel)
+    real, base = os.path.realpath(full), os.path.realpath(root)
+    if real.startswith(base + os.sep):
+        return full
+    try:
+        root_stat = os.stat(base)
+    except OSError:
+        root_stat = None
+    up = os.path.dirname(real)
+    while root_stat is not None:
+        try:
+            if os.path.samestat(os.stat(up), root_stat):
+                return full
+        except OSError:
+            pass
+        if os.path.dirname(up) == up:
+            break
+        up = os.path.dirname(up)
+    raise Blocked("%s: resolves outside %s (an escaping path or a symlink); nothing is read, written or removed "
+                  "there" % (rel, root))
+
+
+def findings(rel, text, patterns):
+    out = []
+    for name, pat in patterns:
+        for m in re.finditer(pat, text, re.M):
+            out.append("%s:%d: %s" % (rel, text.count("\n", 0, m.start()) + 1, name))
+    return out
+
+
+# ------------------------------------------------------------------------------ the private-by-rule list (CAR-6)
+def private_list(data):
+    """[(pattern, reason)] from the parsed private-by-rule list. Every entry needs a path and a reason, and an empty
+    list is refused: it would publish every private record. The one parser: scripts/public_tree.py calls this one
+    (moved here from public_tree.py in CAR-6 fix PR 1, so the sync and the public tree read the list the same way)."""
+    out, bad = [], []
+    entries = data.get("entries", []) if isinstance(data, dict) else []
+    if not isinstance(entries, list):  # a dict or string would iterate keys or characters; a number raises TypeError
+        raise Blocked("%s: entries must be a list, not %s" % (PRIVATE_LIST, type(entries).__name__))
+    for n, e in enumerate(entries, 1):
+        # Both must be non-blank strings: a number would pass str() here and raise AttributeError later in listed().
+        if not isinstance(e, dict) or not all(isinstance(e.get(k), str) and e[k].strip() for k in ("path", "reason")):
+            bad.append("%s: entry %d needs a path and a reason, each a non-blank string" % (PRIVATE_LIST, n))
+            continue
+        out.append((e["path"], e["reason"]))
+    if bad:
+        raise Blocked("\n".join(bad))
+    if not out:
+        raise Blocked("%s lists nothing (an empty list would publish every private record)" % PRIVATE_LIST)
+    return out
+
+
+def listed(path, entries):
+    """True when the list names path: an exact path, a folder ending in /, or an fnmatchcase glob (* matches across
+    /). The one matcher, shared with scripts/public_tree.py."""
+    for pat, _reason in entries:
+        if pat.endswith("/") and path.startswith(pat):
+            return True
+        if path == pat or fnmatch.fnmatchcase(path, pat):
+            return True
+    return False
+
+
+def list_at(clone, sha):
+    """private_list() of the list as committed at sha; missing or unparsable blocks (fail closed)."""
+    raw = _show(clone, sha, PRIVATE_LIST)
+    if raw is None:
+        raise Blocked("%s is missing at %s: the mirror cannot tell what is private" % (PRIVATE_LIST, sha[:12]))
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as e:
+        raise Blocked("%s at %s is not valid JSON (%s)" % (PRIVATE_LIST, sha[:12], e))
+    return private_list(data)
+
+
+# ------------------------------------------------------------------------------ the package-text guard (CAR-6)
+def _windows(text):
+    """(first line number, window) for every run of WINDOW_LINES consecutive non-blank lines, each line's whitespace
+    collapsed, whose joined text carries at least WINDOW_CHARS characters."""
+    lines = [(n, re.sub(r"\s+", " ", ln).strip()) for n, ln in enumerate(text.split("\n"), 1)]
+    lines = [(n, ln) for n, ln in lines if ln]
+    for k in range(len(lines) - WINDOW_LINES + 1):
+        window = "\n".join(ln for _n, ln in lines[k:k + WINDOW_LINES])
+        if len(window) >= WINDOW_CHARS:
+            yield lines[k][0], window
+
+
+def package_paths(package):
+    """Every path the parsed package-files.json names: its `files` (a mapping or a list) and `repo_layer.files`."""
+    if not isinstance(package, dict) or not isinstance(package.get("files"), (dict, list)):
+        raise Blocked("%s does not hold a `files` list" % PACKAGE_FILES)
+    paths = list(package["files"])
+    layer = package.get("repo_layer")
+    if isinstance(layer, dict) and isinstance(layer.get("files"), list):
+        paths += layer["files"]
+    return sorted({str(p) for p in paths})
+
+
+def package_text_hits(files, claude_root, codex_root, rules, package):
+    """(problems, notes): one problem per published file and package file that share a window (_windows), as
+    `<file>:<line>: package text from <package path>`, never the text. files is {published path: bytes or str};
+    package is the parsed package-files.json; rules are the replacements already applied to the published side,
+    applied here to each package text too, so both sides are compared in the same form.
+
+    The roots are arguments, never this module's CLAUDE or CODEX: public_tree.py points CLAUDE at a scratch folder,
+    and a guard reading package texts from there would compare nothing. A package path under ~/.claude/ is read from
+    claude_root and one under ~/.codex/ from codex_root; one under neither (the repo layer, ~/.local/bin) and one
+    absent on this machine is not compared, and the notes name them. A guard that compared no package text refuses,
+    so a run with nothing to compare can never read as clean.
+
+    Coverage limit: verbatim windows only, so a quoted, prefixed or reflowed copy is not seen; and the reference
+    texts are the package files on this machine, our edited copies included, so text copied from an earlier version
+    (not on disk) is not seen either. The private-by-rule list keeps such files out."""
+    index, compared, absent, neither = {}, [], [], []
+    for key in package_paths(package):
+        if key.startswith("~/.claude/"):
+            path = os.path.join(claude_root, key[len("~/.claude/"):])
+        elif key.startswith("~/.codex/"):
+            path = os.path.join(codex_root, key[len("~/.codex/"):])
+        else:
+            neither.append(key)
+            continue
+        try:
+            with open(path, "rb") as f:
+                data = f.read()
+        except OSError:
+            absent.append(key)
+            continue
+        if b"\x00" in data:
+            absent.append(key)
+            continue
+        compared.append(key)
+        for _n, window in _windows(scrub(data.decode("utf-8", "replace"), rules)):
+            index.setdefault(window, key)
+    problems = []
+    if not compared:
+        problems.append("package text: compared 0 files (none of the %d package paths is readable under %s or %s); "
+                        "the guard cannot run" % (len(absent) + len(neither), claude_root, codex_root))
+    for rel in sorted(files):
+        data = files[rel]
+        text = data.decode("utf-8", "replace") if isinstance(data, bytes) else data
+        seen = {}
+        for n, window in _windows(text):
+            key = index.get(window)
+            if key and key not in seen:
+                seen[key] = n
+        problems += ["%s:%d: package text from %s" % (rel, n, key) for key, n in sorted(seen.items())]
+    notes = ["package text: compared %d files" % len(compared)]
+    if absent:
+        notes.append("package text: not on this machine, not compared: %s" % ", ".join(absent))
+    if neither:
+        notes.append("package text: under neither ~/.claude nor ~/.codex, not compared: %s" % ", ".join(neither))
+    return problems, notes
+
+
+def register_ids(text):
+    """Every row id the register uses, base ids only, reading everything except the Part C section (from
+    `# Part C` to the next `# ` heading). Appendix E and N ids are evidence and notes, not rows of change (A11)."""
+    ids, in_c = [], False
+    for line in text.splitlines():
+        if re.match(r"^# Part C\b", line):
+            in_c = True
+            continue
+        if in_c and re.match(r"^# ", line):
+            in_c = False
+        if in_c:
+            continue
+        m = ROW.match(line)
+        if m and m.group(1) not in ids:
+            ids.append(m.group(1))
+    return ids
+
+
+def missing_rows(register_text, page_text):
+    return [i for i in register_ids(register_text)
+            if not re.search(r"(?<![\w.])%s(?![\w]|\.[0-9])" % re.escape(i), page_text)]
+
+
+def _show(clone, sha, rel):
+    p = subprocess.run(["git", "-C", clone, "show", "%s:%s" % (sha, rel)], capture_output=True)
+    return p.stdout if p.returncode == 0 else None
+
+
+def build(cfg, name, target, record=None, *, package_roots):
+    """({relative path in the clone: bytes}, {path: mode}, notes) for the public clone; raises Blocked on any gate.
+    package_roots is (claude, codex), the folders the package-text guard reads package files from: the sync passes
+    (CLAUDE, CODEX); scripts/public_tree.py passes the real ones it read before making its scratch ~/.claude."""
+    jstate, refused, _crashed = journal_state()
+    if jstate == "installing":
+        raise Blocked("install in progress")
+    if refused:
+        raise Blocked(refused[0])
+    if jstate == "crashed":
+        raise Blocked(CRASHED)
+    record = record or install_record()
+    if not record:
+        raise Blocked("no install yet")
+    priv = private_clone()
+    if not priv or not os.path.isdir(priv):
+        raise Blocked("the registered CAR checkout is missing (%s)" % priv)
+    sha = record["sha"]
+    if subprocess.run(["git", "-C", priv, "cat-file", "-e", sha + "^{commit}"], capture_output=True).returncode:
+        raise Blocked("sha not present; fetch (%s in %s)" % (sha[:12], priv))
+    manifest_text = _show(priv, sha, "live/MANIFEST")
+    if manifest_text is None:
+        raise Blocked("live/MANIFEST is missing at %s" % sha[:12])
+    try:
+        manifest = op.parse_manifest(manifest_text.decode())
+    except op.ManifestError as e:
+        raise Blocked("live/MANIFEST at %s: %s" % (sha[:12], e))
+    rules_raw = _show(priv, sha, SCRUB_RULES)
+    try:
+        repo_rules = json.loads(rules_raw.decode())["replacements"] if rules_raw else []
+    except (ValueError, KeyError) as e:
+        raise Blocked("%s at %s is not valid (%s)" % (SCRUB_RULES, sha[:12], e))
+    replacements = list(cfg.get("replacements", [])) + [tuple(r) for r in repo_rules]
+    entries = list_at(priv, sha)
+    package_raw = _show(priv, sha, PACKAGE_FILES)
+    if package_raw is None:
+        raise Blocked("%s is missing at %s: the package-text guard cannot run" % (PACKAGE_FILES, sha[:12]))
+    try:
+        package = json.loads(package_raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as e:
+        raise Blocked("%s at %s is not valid JSON (%s)" % (PACKAGE_FILES, sha[:12], e))
+    patterns = list(SECRETS)
+    scrubbed = target.get("scrub")
+    if scrubbed:
+        patterns += [(p[0], p[1]) for p in cfg.get("forbidden", [])]
+    sources = [("live/" + rel, "live/" + rel, op.git_mode(mode)) for mode, _s, rel in manifest]
+    sources += [("live/README.md", "live/README.md", 0o644)] + [(d, d, 0o644) for d in DOCS]
+    # A listed path is not published, whatever brought it here: MANIFEST keeps it, so it is still installed (D-167).
+    sources = [s for s in sources if not listed(s[0], entries)]
+    files, modes, problems, notes = {}, {}, [], []
+    for src, dest, mode in sources:
+        data = _show(priv, sha, src)
+        if data is None:
+            if src == "live/README.md":
+                continue
+            problems.append("%s: missing at %s" % (src, sha[:12]))
+            continue
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            problems.append("%s: not UTF-8 text; the mirror publishes text only" % src)
+            continue
+        if scrubbed:
+            text = scrub(text, replacements)
+        dest, bad = scrub_path(dest, replacements if scrubbed else [])
+        if bad:
+            problems.append(bad)
+            continue
+        problems += [f.replace(dest + ":1:", dest + " (its path):", 1) for f in findings(dest, dest, patterns)]
+        problems += findings(dest, text, patterns)
+        if dest in files:
+            problems.append("%s: two files scrub to the same path" % dest)
+        files[dest], modes[dest] = text.encode(), mode
+        if dest.endswith(".py") or (mode & 0o111 and text.startswith("#!/usr/bin/env python")):
+            fd, tmp = tempfile.mkstemp(suffix=".py")
+            with os.fdopen(fd, "w") as tf:
+                tf.write(text)
+            try:
+                py_compile.compile(tmp, cfile=tmp + "c", doraise=True)
+            except py_compile.PyCompileError as err:
+                problems.append("%s: does not compile after scrubbing (%s)" % (dest, str(err).splitlines()[-1][:120]))
+            finally:
+                for p in (tmp, tmp + "c"):
+                    if os.path.exists(p):
+                        os.unlink(p)
+        elif dest.endswith(".json"):
+            try:
+                json.loads(text)
+            except ValueError:
+                problems.append("%s: not valid JSON after scrubbing" % dest)
+    # The register check reads PAGE from the private clone at sha whether or not the list names it: a listed PAGE
+    # is no longer published, but it is still the private source page that names every register row (CAR-68), so
+    # the check stays and a missing PAGE still blocks.
+    reg = _show(priv, sha, REGISTER_COPY)
+    page = _show(priv, sha, PAGE)
+    if reg is None or page is None:
+        problems.append("%s or %s is missing at %s" % (REGISTER_COPY, PAGE, sha[:12]))
+    else:
+        problems += ["%s: register row %s is not named on the page" % (PAGE, i)
+                     for i in missing_rows(reg.decode("utf-8", "replace"), page.decode("utf-8", "replace"))]
+        rc = target.get("register_check") or {}
+        live_reg = os.path.expanduser(rc.get("register", "")) if rc.get("register") else None
+        if live_reg and os.path.exists(live_reg) and read(live_reg) != reg:
+            notes.append("note: the live change register differs from %s at %s (drift; a lane copies it in)"
+                         % (REGISTER_COPY, sha[:12]))
+    claude_root, codex_root = package_roots
+    hits, guard_notes = package_text_hits(files, claude_root, codex_root, replacements if scrubbed else [], package)
+    problems += hits
+    notes += guard_notes
+    if problems:
+        raise Blocked("\n".join(problems))
+    return files, modes, notes
+
+
+def owned_targets(clone):
+    """Files the generation owns in the public clone: everything tracked under live/ (live/README.md included) and
+    lane-additions/, and each of the two docs pages it writes (DOCS) that the clone tracks under exactly that
+    spelling. compare() removes an owned file the build no longer holds, so a docs page the private-by-rule list
+    comes to name is removed by the next sync, as a listed live/ file is (CAR-68: our-changes.md, listed, stayed
+    behind in the clone when only live/ and lane-additions/ counted).
+    DOCS are matched exactly, never in canonical form: scripts/public_tree.py's sync_owned (`path in docs`) decides
+    which half owns a path the same way, so the two halves keep one definition. A case or form variant of a page is
+    then neither half's sync-owned page, and public_tree apply removes it as stale. Rejected: matching DOCS by
+    op.canon, which would make the sync own (and remove) a path public_tree also counts as its own."""
+    out = set(git(clone, "ls-files", "--", "live", "lane-additions").splitlines())
+    # The pathspec only narrows the listing; the exact `in DOCS` filter is what decides, whatever git's pathspec
+    # matching does with case on this disk.
+    out |= {p for p in git(clone, "ls-files", "--", *DOCS).splitlines() if p in DOCS}
+    return out
+
+
+def compare(clone, files, modes):
+    """(changed, removed, renamed), in canonical form (A29): a tracked path whose canon is a generated path's but
+    whose spelling differs is that file renamed, never a removal of the file just written. renamed is [(old, new)]."""
+    tracked = owned_targets(clone)
+    want = {op.canon(rel): rel for rel in files}
+    renamed = sorted((p, want[op.canon(p)]) for p in tracked
+                     if op.canon(p) in want and p != want[op.canon(p)])
+    renamed_new = {new for _old, new in renamed}
+    changed = []
+    for rel in sorted(files):
+        dest = inside(clone, rel)  # F1: before the read, so a link in the clone is never read through
+        try:
+            same = read(dest) == files[rel] and (os.stat(dest).st_mode & 0o777) == modes[rel]
+        except OSError:
+            same = False
+        if not same or rel in renamed_new:
+            changed.append(rel)
+    removed = sorted(p for p in tracked if op.canon(p) not in want)
+    return changed, removed, renamed
+
+
+def rename_problem(clone, old, new):
+    """None when a case- or form-only rename can be carried out safely with `git mv` through a temporary name: same
+    folder spelling, a tracked regular file, and the temporary name free. Otherwise the refusal, naming the recovery."""
+    if os.path.dirname(old) != os.path.dirname(new):
+        return ("%s -> %s: the folder's own spelling changes; the mirror renames files only. Recovery: rename the "
+                "folder in the public clone by hand with `git mv` through a temporary name, commit, then sync again"
+                % (old, new))
+    full = os.path.join(clone, old)
+    if os.path.islink(full) or not os.path.isfile(full):
+        return "%s -> %s: not a regular file in the clone. Recovery: fix the clone by hand, then sync again" % (old, new)
+    if os.path.lexists(inside(clone, new + ".runtime-mirror-rename")):
+        return ("%s -> %s: the temporary name %s.runtime-mirror-rename is taken. Recovery: remove it, then sync again"
+                % (old, new, new))
+    return None
+
+
+# ------------------------------------------------------------------------------------------------ the sync
+def sync_target(cfg, name, target, dry_run=False):
+    clone = target["clone"]
+    if not os.path.isdir(os.path.join(clone, ".git")):
+        raise Blocked("%s is not a git clone" % clone)
+    branch = git(clone, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    if branch != target.get("branch", "main"):
+        raise CloneBusy("%s is on branch %s, not %s" % (clone, branch, target.get("branch", "main")))
+    dirty = git(clone, "status", "--porcelain").strip()
+    if dirty:
+        raise CloneBusy("%s has uncommitted changes; the mirror never writes over work in progress:\n%s"
+                        % (clone, dirty[:600]))
+    files, modes, notes = build(cfg, name, target, package_roots=(CLAUDE, CODEX))
+    changed, removed, renamed = compare(clone, files, modes)
+    problems = [p for p in (rename_problem(clone, old, new) for old, new in renamed) if p]
+    if problems:
+        raise Blocked("a rename the mirror cannot carry out safely; nothing was written:\n" + "\n".join(problems))
+    notes = notes + ["renamed %s -> %s" % r for r in renamed]
+    if dry_run or not (changed or removed or renamed):
+        return changed, removed, None, notes
+    renamed_new = {new for _old, new in renamed}
+    created = [rel for rel in changed if rel not in renamed_new and not os.path.exists(inside(clone, rel))]
+    done = []
+    try:
+        # A29: a case- or form-only rename goes through a temporary name, so the public copy takes the new spelling
+        # rather than writing into the old one and then removing it.
+        for old, new in renamed:
+            tmp = new + ".runtime-mirror-rename"
+            inside(clone, tmp), inside(clone, new)  # F1: both git mv destinations stay in the clone
+            git(clone, "mv", "--", old, tmp)
+            git(clone, "mv", "--", tmp, new)
+            done.append((old, new))
+        for rel in changed:
+            dest = inside(clone, rel)  # F1: re-checked at the write itself, after the renames above
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            with open(dest, "wb") as f:
+                f.write(files[rel])
+            os.chmod(dest, modes[rel])
+        if removed:
+            git(clone, "rm", "-q", "--", *removed)
+        # No bytecode: a __pycache__ left in the clone would make it look busy to the next sync.
+        env = dict(os.environ, TMPDIR=tempfile.gettempdir(), PYTHONDONTWRITEBYTECODE="1")
+        p = subprocess.run(PUBLIC_TEST, shell=True, cwd=clone, capture_output=True, text=True, env=env, timeout=900)
+        if p.returncode != 0:
+            raise Blocked("the clone's tests failed after the refresh (`%s`):\n%s"
+                          % (PUBLIC_TEST, (p.stdout + p.stderr)[-1500:]))
+        if changed:
+            git(clone, "add", "--", *changed)
+        msg = "sync: public runtime repo at the installed %s (%d written, %d removed, %d renamed)\n\n%s\n" % (
+            install_record()["sha"][:12], len(changed), len(removed), len(renamed),
+            "\n".join(["- renamed %s -> %s" % r for r in renamed] + ["- " + c for c in changed]
+                      + ["- removed " + r for r in removed]))
+        # The index is committed as a whole: a pathspec naming the old spelling of a renamed file would match the new
+        # one on a disk that ignores case, and git refuses that alias. The clone was clean when the sync began, so the
+        # index holds only what this sync staged; that is checked rather than assumed.
+        staged = set(git(clone, "diff", "--cached", "--name-only", "--no-renames", "-z").split("\0")) - {""}
+        extra = sorted(staged - set(changed + removed + [old for old, _new in renamed]))
+        if extra:
+            raise Blocked("the clone's index holds changes this sync did not make: %s" % ", ".join(extra[:10]))
+        git(clone, "commit", "-q", "-m", msg)
+    except BaseException:
+        for old, new in reversed(done):                     # undo the renames first, so old is tracked again
+            tmp = new + ".runtime-mirror-rename"
+            git(clone, "mv", "--", new, tmp, check=False)
+            git(clone, "mv", "--", tmp, old, check=False)
+        tracked = ([rel for rel in changed if rel not in created and rel not in renamed_new] + removed
+                   + [old for old, _new in done])
+        if tracked:
+            git(clone, "reset", "-q", "--", *tracked, check=False)
+            git(clone, "checkout", "--", *tracked, check=False)
+        for rel in created:
+            git(clone, "rm", "-q", "--cached", "--ignore-unmatch", "--", rel, check=False)
+            try:
+                os.unlink(inside(clone, rel))  # F1: a rollback never removes a file outside the clone
+            except (OSError, Blocked):
+                pass
+        raise
+    return changed, removed, git(clone, "rev-parse", "--short", "HEAD").strip(), notes
+
+
+def clone_ready(target):
+    clone = target["clone"]
+    try:
+        return (git(clone, "rev-parse", "--abbrev-ref", "HEAD").strip() == target.get("branch", "main")
+                and not git(clone, "status", "--porcelain").strip())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def lock_held():
+    """True while a live sync holds the lock. A lock left by a sync that died is not held (lock() reclaims it)."""
+    try:
+        pid = int(open(os.path.join(STATE, "lock")).read().strip() or 0)
+        if pid <= 0:
+            return False
+        os.kill(pid, 0)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def lock():
+    os.makedirs(STATE, exist_ok=True)
+    path = os.path.join(STATE, "lock")
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        try:
+            pid = int(open(path).read().strip() or 0)
+            os.kill(pid, 0)
+            return None
+        except (ValueError, OSError):
+            os.unlink(path)
+            return lock()
+    os.write(fd, str(os.getpid()).encode())
+    os.close(fd)
+    return path
+
+
+def record(update):
+    path = os.path.join(STATE, "last.json")
+    try:
+        with open(path) as f:
+            last = json.load(f)
+    except (OSError, ValueError):
+        last = {}
+    last.update(update)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(last, f, indent=1, sort_keys=True)
+    os.replace(tmp, path)
+    return last
+
+
+def publishable(cfg):
+    return [(n, t) for n, t in cfg.get("targets", {}).items() if n != "private"]
+
+
+def cmd_sync(args):
+    cfg = load_config()
+    only = args[args.index("--target") + 1] if "--target" in args else None
+    dry = "--dry-run" in args
+    say = print if dry else (lambda m: print(log(m)))           # a dry run leaves sync.log alone (W4)
+    held = None if dry else lock()
+    if not dry and held is None:
+        print(log("sync skipped: another sync is running"))
+        return 0
+    rc = 0
+    try:
+        fp = fingerprint(cfg)
+        if not dry:
+            record({"attempted": fp, "attempted_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds")})
+        state, lines = drift()
+        for ln in config_notes(cfg) + lines:
+            say(ln)
+        for name, target in publishable(cfg):
+            if only and name != only:
+                continue
+            blocked = os.path.join(STATE, "BLOCKED-%s.md" % name)
+            if state in ("installing", "crashed"):
+                say("%s: skipped (%s)" % (name, "install in progress" if state == "installing" else CRASHED))
+                continue
+            try:
+                changed, removed, head, notes = sync_target(cfg, name, target, dry)
+            except Exception as e:  # noqa: BLE001 - every failure is a withheld refresh, reported the same way
+                b = e if isinstance(e, Blocked) else Blocked("unexpected %s: %s" % (
+                    type(e).__name__, (str(e).splitlines() or [""])[0][:300]))
+                rc = 1
+                if not dry:
+                    with open(blocked, "w") as f:
+                        f.write("# runtime-mirror: %s refresh withheld\n\n%s\n\nNothing was written to %s. Fix the "
+                                "source or the config, then run `runtime-mirror sync --target %s`.\n%s"
+                                % (name, b, target["clone"], name,
+                                   "\n%s It is retried when the clone is free again.\n" % BUSY_MARK
+                                   if isinstance(e, CloneBusy) else ""))
+                say("%s: BLOCKED (%s)" % (name, str(b).splitlines()[0]))
+                if dry:
+                    print(str(b))
+                continue
+            for n in notes:
+                say("%s: %s" % (name, n))
+            if not dry:
+                if os.path.exists(blocked):
+                    os.unlink(blocked)
+                record({name: {"synced": fp, "head": head or git(target["clone"], "rev-parse", "--short",
+                                                                   "HEAD").strip()}})
+            verb = "would change" if dry else ("committed %s:" % head if head else "current")
+            say("%s: %s %s" % (name, verb, ", ".join(changed + ["removed " + r for r in removed])))
+    finally:
+        if held:
+            os.unlink(held)
+    return rc
+
+
+def cmd_status(_args):
+    """The same comparison as `sync --dry-run` (W4), plus the record and the drift."""
+    cfg = load_config()
+    record = install_record()
+    print("installed: %s" % ("%s at %s (attempt %s)" % (record["sha"], record.get("installed_at"),
+                                                          record.get("attempt"))
+                             if record else "no install record"))
+    print("a sync is running now" if lock_held() else "no sync running")
+    state, lines = drift()
+    for ln in config_notes(cfg) + lines:
+        print(ln)
+    for name, target in publishable(cfg):
+        if state in ("installing", "crashed"):
+            print("%s: skipped (%s)" % (name, "install in progress" if state == "installing" else CRASHED))
+            continue
+        try:
+            if not clone_ready(target):
+                raise CloneBusy("the clone is busy (another branch or uncommitted changes)")
+            files, modes, notes = build(cfg, name, target, record, package_roots=(CLAUDE, CODEX))
+            changed, removed, renamed = compare(target["clone"], files, modes)
+            problems = [p for p in (rename_problem(target["clone"], o, n) for o, n in renamed) if p]
+            if problems:
+                raise Blocked("a rename the mirror cannot carry out safely; nothing was written:\n"
+                              + "\n".join(problems))
+            notes = notes + ["renamed %s -> %s" % r for r in renamed]
+            for n in notes:
+                print("%s: %s" % (name, n))
+            print("%s: %s" % (name, "would change %s" % ", ".join(changed + ["removed " + r for r in removed])
+                                     if changed or removed else "current"))
+        except Blocked as e:
+            print("%s: BLOCKED (%s)" % (name, str(e).splitlines()[0]))
+    return 0
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    if argv[0] == "sync":
+        return cmd_sync(argv[1:])
+    if argv[0] == "status":
+        return cmd_status(argv[1:])
+    if argv[0] == "fingerprint":
+        print(fingerprint(load_config()))
+        return 0
+    if argv[0] == "map":
+        return cmd_map(argv[1:])
+    print("runtime-mirror: unknown command %r (status, sync, fingerprint, map)" % argv[0], file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

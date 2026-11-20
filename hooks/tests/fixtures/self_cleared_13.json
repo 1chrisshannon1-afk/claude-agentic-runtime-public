@@ -1,0 +1,70 @@
+{
+ "about": "The 13 self-cleared records of OtherApp #nnnn (clean rows with a reviewer type and no agent id). Keys were recomputed as precommit:digest_of(git diff <sha>^ <sha> -- <paths of the commit>) and looked up in the ledger; paths and the repo root are dropped. A1/T23 replay these through the verifier and expect every one refused.",
+ "rows": [
+  {
+   "commit": "4cfa0c69e",
+   "key": "precommit:e766e504b7185769",
+   "line": "/repo precommit:e766e504b7185769 clean ts=2026-10-25T18:56:20Z tier=moderate reviewer=code-reviewer model_declared=opus round=1"
+  },
+  {
+   "commit": "0ada505f2",
+   "key": "precommit:2300a88b08f7b458",
+   "line": "/repo precommit:2300a88b08f7b458 clean ts=2026-10-23T13:01:45Z tier=trivial reviewer=code-reviewer model_declared=opus round=1"
+  },
+  {
+   "commit": "f148b45a6",
+   "key": "precommit:5bad28499785ad48",
+   "line": "/repo precommit:5bad28499785ad48 clean ts=2026-10-23T13:07:45Z tier=moderate reviewer=code-reviewer model_declared=opus round=1"
+  },
+  {
+   "commit": "5528dea7f",
+   "key": "precommit:bb83d30c47398729",
+   "line": "/repo precommit:bb83d30c47398729 clean ts=2026-10-23T13:08:49Z tier=moderate reviewer=code-reviewer model_declared=opus round=1"
+  },
+  {
+   "commit": "fce35f3f7",
+   "key": "precommit:a1c2979580421b4d",
+   "line": "/repo precommit:a1c2979580421b4d clean ts=2026-10-23T13:18:31Z tier=high reviewer=code-reviewer model_declared=opus round=1"
+  },
+  {
+   "commit": "294326f5b",
+   "key": "precommit:dbee0ffaf43d222f",
+   "line": "/repo precommit:dbee0ffaf43d222f clean ts=2026-10-23T13:27:45Z tier=moderate reviewer=code-reviewer model_declared=opus round=1"
+  },
+  {
+   "commit": "937cec740",
+   "key": "precommit:607fe7b23a28490f",
+   "line": "/repo precommit:607fe7b23a28490f clean ts=2026-10-23T13:30:45Z tier=moderate reviewer=code-reviewer model_declared=opus round=1"
+  },
+  {
+   "commit": "89d73ae0f",
+   "key": "precommit:2b7c073ae6d0eb5a",
+   "line": "/repo precommit:2b7c073ae6d0eb5a clean ts=2026-10-25T17:18:28Z tier=moderate reviewer=code-reviewer model_declared=opus round=1"
+  },
+  {
+   "commit": "b9adb9db3",
+   "key": "precommit:005accf33034015d",
+   "line": "/repo precommit:005accf33034015d clean ts=2026-10-25T17:18:44Z tier=moderate reviewer=code-reviewer model_declared=opus round=1"
+  },
+  {
+   "commit": "20b23470f",
+   "key": "precommit:44886c6938863a85",
+   "line": "/repo precommit:44886c6938863a85 clean ts=2026-10-25T17:27:53Z tier=moderate reviewer=code-reviewer model_declared=opus round=1"
+  },
+  {
+   "commit": "72fbe1110",
+   "key": "precommit:92baf26c5da0bf48",
+   "line": "/repo precommit:92baf26c5da0bf48 clean ts=2026-10-25T17:30:52Z tier=moderate reviewer=code-reviewer model_declared=opus round=1"
+  },
+  {
+   "commit": "d9088291c",
+   "key": "precommit:5ebdc8795f33f642",
+   "line": "/repo precommit:5ebdc8795f33f642 clean ts=2026-10-25T17:17:59Z tier=trivial reviewer=code-reviewer model_declared=opus round=1"
+  },
+  {
+   "commit": "71e6ac0d9",
+   "key": "precommit:b6b14f461c33e46c",
+   "line": "/repo precommit:b6b14f461c33e46c clean ts=2026-10-25T17:15:38Z tier=moderate reviewer=code-reviewer model_declared=opus round=1"
+  }
+ ]
+}

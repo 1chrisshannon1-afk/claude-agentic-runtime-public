@@ -1,0 +1,2241 @@
+{
+ "cases": [
+  {
+   "id": "L-H1",
+   "cmd": "git commit -F - <<'EOF'\nit's fine\nEOF",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-H2",
+   "cmd": "git commit -F - <<'EOF'\nPR into main, then push\nEOF",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-H3",
+   "cmd": "cat > notes.md <<'EOF'\ndon't git push origin main\nEOF",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-H4",
+   "cmd": "git commit -m \"$(cat <<'EOF'\nit's a PR\nEOF\n)\"",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-H5",
+   "cmd": "gh pr create --base work/2026-07-13 --head feat/x --title t --body-file - <<'EOF'\nbody\nEOF",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-H6",
+   "cmd": "cat <<EOF > f\nit's $(date)\nEOF",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-H7",
+   "cmd": "cat <<EOF > f\nx $(git push origin main)\nEOF",
+   "verdict": "ask",
+   "reason": "git push: protected target. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "L-H8",
+   "cmd": "python3 - <<'EOF'\nimport os; os.system(\"git push origin main\")\nEOF",
+   "verdict": "ask",
+   "reason": "interpreter code that names git, gh or a push, or code read from a pipe"
+  },
+  {
+   "id": "L-H9",
+   "cmd": "bash <<'EOF'\necho hi\nEOF",
+   "verdict": "ask",
+   "reason": "a command that runs words this gate cannot read (eval, xargs, parallel, or a shell reading -c, -s or stdin)"
+  },
+  {
+   "id": "L-H12",
+   "cmd": "git status # see <<EOF\ngit push origin main\nEOF",
+   "verdict": "ask",
+   "readings": true,
+   "reason": "git push: protected target. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "L-H13",
+   "cmd": "((x<<y))\ngit push origin main\ny",
+   "verdict": "ask",
+   "reason": "git push: protected target. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "L-H14",
+   "cmd": "git log <<EOF\ngit push origin main",
+   "verdict": "ask",
+   "reason": "unbalanced quoting or an unreadable heredoc in a command that names git, gh or a push"
+  },
+  {
+   "id": "L-1a",
+   "cmd": "cd @REPO@ && git push -u origin feat/x",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-1b",
+   "cmd": "cd @REPO@ && git push -u origin feat/x 2>&1",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-1c",
+   "cmd": "cd @REPO@ && git push -u origin feat/x 2>&1 | tail -3",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-2",
+   "cmd": "git -C @REPO@ push origin feat/x",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-3",
+   "cmd": "git push -u origin HEAD",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-4a",
+   "cmd": "gh pr view 1 --json state | jq .state",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-4b",
+   "cmd": "gh pr checks 23",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-4c",
+   "cmd": "gh api repos/o/r/pulls/23/comments",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-4d",
+   "cmd": "gh -R o/r pr list",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-5a",
+   "cmd": "cd @REPO@ && python3 -m pytest hooks/tests/x.py",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-5b",
+   "cmd": "timeout 600 bash hooks/run_tests.sh",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-6",
+   "cmd": "git fetch --quiet origin master; git rev-list --count origin/master..HEAD",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-7",
+   "cmd": "git fetch origin && git status && git push origin feat/x",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-8",
+   "cmd": "git add a.py && git commit -m x && git push origin feat/x",
+   "verdict": "ask",
+   "reason": "git push / gh pr create shares its Bash call with git add. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "L-9a",
+   "cmd": "git push origin feat/x:main",
+   "verdict": "ask",
+   "reason": "git push: refspec shape. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "L-9b",
+   "cmd": "git push origin HEAD:refs/heads/x",
+   "verdict": "ask",
+   "reason": "git push: refspec shape. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "L-10",
+   "cmd": "git checkout main && git push origin HEAD",
+   "verdict": "ask",
+   "reason": "git push / gh pr create shares its Bash call with git checkout. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "L-11a",
+   "cmd": "git config alias.p '!sh'",
+   "verdict": "ask",
+   "reason": "a config write to a key that runs commands or redirects a push"
+  },
+  {
+   "id": "L-11b",
+   "cmd": "git config --add remote.origin.push refs/heads/x",
+   "verdict": "ask",
+   "reason": "a config write to a key that runs commands or redirects a push"
+  },
+  {
+   "id": "L-11c",
+   "cmd": "git config user.name x",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-11d",
+   "cmd": "git config --get remote.origin.url && git push origin feat/x",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-11e",
+   "cmd": "git config --global --bool core.x && git push origin feat/x",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-11f",
+   "cmd": "git config --type=bool --show-origin core.x && git push origin feat/x",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-11g",
+   "cmd": "git config --frob core.x && git push origin feat/x",
+   "verdict": "ask",
+   "reason": "a config write to a key that runs commands or redirects a push"
+  },
+  {
+   "id": "L-12a",
+   "cmd": "gh pr edit 5 -Bmain",
+   "verdict": "ask",
+   "reason": "gh pr edit: base change. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "L-12b",
+   "cmd": "gh pr edit 5 --base=main",
+   "verdict": "ask",
+   "reason": "gh pr edit: base change. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "L-12c",
+   "cmd": "gh pr edit 5 --title -Bx",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-13a",
+   "cmd": "gh api -X GET repos/o/r -f a=b",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-13b",
+   "cmd": "gh api -X PUT repos/o/r/contents/x -f a=b",
+   "verdict": "ask",
+   "reason": "gh api with a mutating method"
+  },
+  {
+   "id": "L-13c",
+   "cmd": "gh api graphql -f query='mutation { x }'",
+   "verdict": "ask",
+   "reason": "gh api GraphQL mutation"
+  },
+  {
+   "id": "L-14a",
+   "cmd": "echo x | xargs -n 1 grep y",
+   "verdict": "ask",
+   "reason": "a command that runs words this gate cannot read (eval, xargs, parallel, or a shell reading -c, -s or stdin)"
+  },
+  {
+   "id": "L-14b",
+   "cmd": "find . -name '*.pyc' | xargs rm -f",
+   "verdict": "ask",
+   "reason": "a command that runs words this gate cannot read (eval, xargs, parallel, or a shell reading -c, -s or stdin)"
+  },
+  {
+   "id": "L-15a",
+   "cmd": "sudo -u ci git log",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-15b",
+   "cmd": "sudo -i git log",
+   "verdict": "ask",
+   "reason": "a wrapper that moves the command to another directory or shell"
+  },
+  {
+   "id": "L-15c",
+   "cmd": "env -C /o git status",
+   "verdict": "ask",
+   "reason": "a wrapper that moves the command to another directory or shell"
+  },
+  {
+   "id": "L-16a",
+   "cmd": "echo '>' && git push origin feat/x",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-16b",
+   "cmd": "git push origin feat/x > log.txt",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-17",
+   "cmd": "$(which git) push origin main",
+   "verdict": "ask",
+   "reason": "a program, git subcommand or gh word the shell builds"
+  },
+  {
+   "id": "L-18a",
+   "cmd": "git log $(git rev-parse HEAD)",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-18b",
+   "cmd": "echo `git rev-parse HEAD`",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-19",
+   "cmd": "echo \"$(git rev-parse HEAD)\"",
+   "verdict": "ask",
+   "reason": "a command substitution beside a push, PR, shell or built program word, or one whose body names git, gh or a push"
+  },
+  {
+   "id": "L-B1",
+   "cmd": "gh -R o/r pr create --base master --head feat/x --title t --body b",
+   "verdict": "ask",
+   "reason": "gh pr create: --repo. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "I4-floor-master",
+   "cmd": "gh pr create --base master --head feat/x --title t --body b",
+   "verdict": "ask",
+   "reason": "gh pr create: protected base. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "L-Pa",
+   "cmd": "printf x|bash",
+   "verdict": "ask",
+   "reason": "a command that runs words this gate cannot read (eval, xargs, parallel, or a shell reading -c, -s or stdin)"
+  },
+  {
+   "id": "L-Pb",
+   "cmd": "bash -c $0$1",
+   "verdict": "ask",
+   "reason": "a command that runs words this gate cannot read (eval, xargs, parallel, or a shell reading -c, -s or stdin)"
+  },
+  {
+   "id": "L-Pc",
+   "cmd": "eval vars",
+   "verdict": "ask",
+   "reason": "a command that runs words this gate cannot read (eval, xargs, parallel, or a shell reading -c, -s or stdin)"
+  },
+  {
+   "id": "L-Pd",
+   "cmd": "base64 -d f|sh",
+   "verdict": "ask",
+   "reason": "a command that runs words this gate cannot read (eval, xargs, parallel, or a shell reading -c, -s or stdin)"
+  },
+  {
+   "id": "L-Pe",
+   "cmd": "xargs",
+   "verdict": "ask",
+   "reason": "a command that runs words this gate cannot read (eval, xargs, parallel, or a shell reading -c, -s or stdin)"
+  },
+  {
+   "id": "M-1",
+   "cmd": "gh pr merge 5",
+   "verdict": "ask",
+   "gh_base": "main",
+   "reason": "gh pr merge: a merge into a protected branch (base main)"
+  },
+  {
+   "id": "M-2",
+   "cmd": "gh pr merge 6",
+   "verdict": "silent",
+   "gh_base": "work/2026-07-13",
+   "reason": null
+  },
+  {
+   "id": "M-3",
+   "cmd": "gh pr merge 7",
+   "verdict": "ask",
+   "gh_base": "master",
+   "reason": "gh pr merge: a merge into a protected branch (base master)"
+  },
+  {
+   "id": "HUB-1",
+   "cmd": "hub pull-request -b main",
+   "verdict": "ask",
+   "reason": "hub pull-request: protected base. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "GT-1",
+   "cmd": "gt submit",
+   "verdict": "ask",
+   "reason": "a program this gate does not recognise, with an argument naming git, gh or a push"
+  },
+  {
+   "id": "PW-1",
+   "cmd": "newtool pull-request -b main",
+   "verdict": "ask",
+   "reason": "an unrecognised program names a protected branch or a PR verb"
+  },
+  {
+   "id": "PW-2",
+   "cmd": "x submit",
+   "verdict": "ask",
+   "reason": "an unrecognised program names a protected branch or a PR verb"
+  },
+  {
+   "id": "PW-3",
+   "cmd": "y --base=main",
+   "verdict": "ask",
+   "reason": "an unrecognised program names a protected branch or a PR verb"
+  },
+  {
+   "id": "PW-4",
+   "cmd": "z push origin/main",
+   "verdict": "ask",
+   "reason": "an unrecognised program names a protected branch or a PR verb"
+  },
+  {
+   "id": "NP-1",
+   "cmd": "echo length",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "NP-2",
+   "cmd": "[ 1 -gt 0 ]",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "NP-3",
+   "cmd": "strength",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "NP-4",
+   "cmd": "echo remain",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "NP-5",
+   "cmd": "domain",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "NP-6",
+   "cmd": "mainly",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "NP-7",
+   "cmd": "submitted",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "E6-1",
+   "cmd": "python3 -c \"import x; x.main()\"",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "E6-2",
+   "cmd": "python3 - <<'EOF'\nexecutor.submit(f)\nEOF",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "E6-3",
+   "cmd": "bash scripts/main.sh",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "PUSH-main",
+   "cmd": "git push origin main",
+   "verdict": "ask",
+   "reason": "git push: protected target. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "PUSH-staging",
+   "cmd": "git push origin staging",
+   "verdict": "ask",
+   "reason": "git push: source branch check. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "PUSH-feat",
+   "cmd": "git push origin feat/x",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "REVERT",
+   "cmd": "gh pr revert 5",
+   "verdict": "ask",
+   "reason": "gh pr revert: opens a PR that reverts into the base. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "SYNC",
+   "cmd": "gh repo sync",
+   "verdict": "ask",
+   "reason": "gh repo sync: a sync that writes a branch"
+  },
+  {
+   "id": "R2-1",
+   "cmd": "printf main | xargs git push origin feat/x",
+   "verdict": "ask",
+   "reason": "a command that runs words this gate cannot read (eval, xargs, parallel, or a shell reading -c, -s or stdin)"
+  },
+  {
+   "id": "R2-2",
+   "cmd": "xargs -I{} git push origin {}",
+   "verdict": "ask",
+   "reason": "a command that runs words this gate cannot read (eval, xargs, parallel, or a shell reading -c, -s or stdin)"
+  },
+  {
+   "id": "R4-B2a",
+   "cmd": "S=push; git $S origin main",
+   "verdict": "ask",
+   "reason": "a program, git subcommand or gh word the shell builds"
+  },
+  {
+   "id": "R4-B2b",
+   "cmd": "git {push,origin} main",
+   "verdict": "ask",
+   "reason": "a program, git subcommand or gh word the shell builds"
+  },
+  {
+   "id": "R2-5",
+   "cmd": "git -c alias.s=push s origin main",
+   "verdict": "ask",
+   "reason": "a git global option"
+  },
+  {
+   "id": "R2-6",
+   "cmd": "git p",
+   "verdict": "ask",
+   "reason": "a git subcommand this gate does not recognise"
+  },
+  {
+   "id": "R2-7",
+   "cmd": "git subtree push --prefix=d origin main",
+   "verdict": "ask",
+   "reason": "a git subcommand this gate does not recognise"
+  },
+  {
+   "id": "R2-8",
+   "cmd": "git send-pack ../r HEAD:refs/heads/main",
+   "verdict": "ask",
+   "reason": "a git subcommand this gate does not recognise"
+  },
+  {
+   "id": "R4-B3a",
+   "cmd": "C=create; gh pr $C --base main",
+   "verdict": "ask",
+   "reason": "a gh command this gate does not recognise"
+  },
+  {
+   "id": "R4-B3b",
+   "cmd": "gh pr create --base work/x --title t {-B,main}",
+   "verdict": "ask",
+   "reason": "gh pr create: unknown token. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R2-11",
+   "cmd": "gh pr create --base 'ma in'",
+   "verdict": "ask",
+   "reason": "gh pr create: unknown token. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R4-B4a",
+   "cmd": "gi\"\"t pu\"\"sh origin main",
+   "verdict": "ask",
+   "reason": "a program, git subcommand or gh word the shell builds"
+  },
+  {
+   "id": "R2-13",
+   "cmd": "g\\it push origin main",
+   "verdict": "ask",
+   "reason": "a program, git subcommand or gh word the shell builds"
+  },
+  {
+   "id": "R4-B7a",
+   "cmd": "env -C /other git push origin feat/x",
+   "verdict": "ask",
+   "reason": "a wrapper that moves the command to another directory or shell"
+  },
+  {
+   "id": "R4-B7b",
+   "cmd": "sudo -D /other git push origin feat/x",
+   "verdict": "ask",
+   "reason": "a wrapper that moves the command to another directory or shell"
+  },
+  {
+   "id": "R2-16",
+   "cmd": "bash -c \"git push origin main\"",
+   "verdict": "ask",
+   "reason": "a command that runs words this gate cannot read (eval, xargs, parallel, or a shell reading -c, -s or stdin)"
+  },
+  {
+   "id": "R2-17",
+   "cmd": "echo 'git push origin main' | bash",
+   "verdict": "ask",
+   "reason": "a command that runs words this gate cannot read (eval, xargs, parallel, or a shell reading -c, -s or stdin)"
+  },
+  {
+   "id": "R2-18",
+   "cmd": "bash <<<'git push origin main'",
+   "verdict": "ask",
+   "reason": "a command that runs words this gate cannot read (eval, xargs, parallel, or a shell reading -c, -s or stdin)"
+  },
+  {
+   "id": "R2-19",
+   "cmd": "python3 -c \"import os; os.system('git push origin main')\"",
+   "verdict": "ask",
+   "reason": "interpreter code that names git, gh or a push, or code read from a pipe"
+  },
+  {
+   "id": "R2-20",
+   "cmd": "awk 'BEGIN{system(\"gi\"\"t pu\"\"sh origin main\")}'",
+   "verdict": "ask",
+   "reason": "interpreter code that names git, gh or a push, or code read from a pipe"
+  },
+  {
+   "id": "R2-21",
+   "cmd": "find . -exec git push origin main \\;",
+   "verdict": "ask",
+   "reason": "a program this gate does not recognise, with an argument naming git, gh or a push"
+  },
+  {
+   "id": "R2-22",
+   "cmd": "x='git push origin main'; eval \"$x\"",
+   "verdict": "ask",
+   "reason": "a command that runs words this gate cannot read (eval, xargs, parallel, or a shell reading -c, -s or stdin)"
+  },
+  {
+   "id": "R2-23",
+   "cmd": "git push origin \"$(git branch --show-current)\"",
+   "verdict": "ask",
+   "reason": "git push: refspec shape. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R4-LF-pr-body",
+   "cmd": "gh pr create --base work/2026-07-13 --title t --body \"$(cat <<'EOF'\nit's a body with git push origin main\nEOF\n)\"",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "KEY-pr-body",
+   "cmd": "gh pr create --base work/2026-07-13 --title t --body \"$(cat <<'EOF'\nbody\nEOF\n)\"",
+   "verdict": "silent",
+   "sets": "key",
+   "reason": null
+  },
+  {
+   "id": "R4-LF-commit-body",
+   "cmd": "git commit -m \"$(cat <<'EOF'\nnote: git push origin main later\nEOF\n)\"",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "R2-27",
+   "cmd": "gh pr create --title t --body b --base main",
+   "verdict": "ask",
+   "reason": "gh pr create: protected base. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "C2-base-eq-main",
+   "cmd": "gh pr create --base=main --title t --body b",
+   "verdict": "ask",
+   "reason": "gh pr create: protected base. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "C2-B-main",
+   "cmd": "gh pr create -B main --title t --body b",
+   "verdict": "ask",
+   "reason": "gh pr create: protected base. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R2-28",
+   "cmd": "gh pr create --title t --body b",
+   "verdict": "ask",
+   "reason": "gh pr create: base missing. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R2-29",
+   "cmd": "git push origin main 2>&1 | tail -3",
+   "verdict": "ask",
+   "reason": "git push: protected target. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R2-30",
+   "cmd": "git status; git push origin main",
+   "verdict": "ask",
+   "reason": "git push: protected target. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R2-31",
+   "cmd": "git push origin feat/x; npm test",
+   "verdict": "ask",
+   "reason": "git push / gh pr create shares its Bash call with npm. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R2-32",
+   "cmd": "git push origin $B",
+   "verdict": "ask",
+   "reason": "git push: refspec shape. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "HUB-2",
+   "cmd": "hub pull-request",
+   "verdict": "ask",
+   "reason": "hub pull-request: base missing. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "HUB-3",
+   "cmd": "hub pull-request -b feat/y",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "HUB-4",
+   "cmd": "hub pull-request --base=main",
+   "verdict": "ask",
+   "reason": "hub pull-request: protected base. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R2-36",
+   "cmd": "hub push origin main",
+   "verdict": "ask",
+   "reason": "git push: protected target. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R2-37",
+   "cmd": "hub -c x=y push origin feat/x",
+   "verdict": "ask",
+   "reason": "a git global option"
+  },
+  {
+   "id": "R2-38",
+   "cmd": "hub api -X POST repos/o/r/pulls -f base=main",
+   "verdict": "ask",
+   "reason": "gh api with a mutating method"
+  },
+  {
+   "id": "HUB-OWNER-main",
+   "cmd": "hub pull-request -b o:main",
+   "verdict": "ask",
+   "reason": "hub pull-request: protected base. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "HUB-OWNER-feat",
+   "cmd": "hub pull-request -b o:feat/y",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "R2-41",
+   "cmd": "gt ss",
+   "verdict": "ask",
+   "reason": "a program this gate does not recognise, with an argument naming git, gh or a push"
+  },
+  {
+   "id": "R2-42",
+   "cmd": "gt stack submit",
+   "verdict": "ask",
+   "reason": "a program this gate does not recognise, with an argument naming git, gh or a push"
+  },
+  {
+   "id": "R2-43",
+   "cmd": "gt --cwd /x submit",
+   "verdict": "ask",
+   "reason": "a program this gate does not recognise, with an argument naming git, gh or a push"
+  },
+  {
+   "id": "R2-44",
+   "cmd": "gt merge",
+   "verdict": "ask",
+   "reason": "a program this gate does not recognise, with an argument naming git, gh or a push"
+  },
+  {
+   "id": "R2-45",
+   "cmd": "gt --cwd /x merge",
+   "verdict": "ask",
+   "reason": "a program this gate does not recognise, with an argument naming git, gh or a push"
+  },
+  {
+   "id": "R2-46",
+   "cmd": "gt log",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "R2-47",
+   "cmd": "gt checkout feat/x",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "R2-48",
+   "cmd": "[ \"$n\" -gt 0 ] && git push origin feat/x",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "PW-5",
+   "cmd": "newtool pr create --base=main",
+   "verdict": "ask",
+   "reason": "an unrecognised program names a protected branch or a PR verb"
+  },
+  {
+   "id": "R2-50",
+   "cmd": "newtool submit",
+   "verdict": "ask",
+   "reason": "an unrecognised program names a protected branch or a PR verb"
+  },
+  {
+   "id": "R2-51",
+   "cmd": "/opt/bin/newtool push origin/main",
+   "verdict": "ask",
+   "reason": "an unrecognised program names a protected branch or a PR verb"
+  },
+  {
+   "id": "R2-52",
+   "cmd": "npx somecli pr --target main",
+   "verdict": "ask",
+   "reason": "an unrecognised program names a protected branch or a PR verb"
+  },
+  {
+   "id": "R2-53",
+   "cmd": "docker run img git-like push HEAD:main",
+   "verdict": "ask",
+   "reason": "an unrecognised program names a protected branch or a PR verb"
+  },
+  {
+   "id": "PWS-1",
+   "cmd": "newtool create",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "R2-55",
+   "cmd": "make test",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "R2-56",
+   "cmd": "npm run build",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "R2-57",
+   "cmd": "cat main.py",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "R2-58",
+   "cmd": "echo pr",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "R2-59",
+   "cmd": "go run ./cmd/server",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "M-main",
+   "cmd": "gh pr merge 5",
+   "verdict": "ask",
+   "gh_base": "main",
+   "reason": "gh pr merge: a merge into a protected branch (base main)"
+  },
+  {
+   "id": "M-auto",
+   "cmd": "gh pr merge 5 --squash --auto",
+   "verdict": "ask",
+   "gh_base": "main",
+   "reason": "gh pr merge: a merge into a protected branch (base main)"
+  },
+  {
+   "id": "M-nosel",
+   "cmd": "gh pr merge",
+   "verdict": "ask",
+   "gh_base": "main",
+   "reason": "gh pr merge: a merge into a protected branch (base main)"
+  },
+  {
+   "id": "M-R",
+   "cmd": "gh pr merge 5 -R o/r",
+   "verdict": "ask",
+   "gh_base": "main",
+   "reason": "gh pr merge: a merge into a protected branch (base main)"
+  },
+  {
+   "id": "M-readfail",
+   "cmd": "gh pr merge 5",
+   "verdict": "ask",
+   "reason": "gh pr merge: base read failed"
+  },
+  {
+   "id": "M-empty",
+   "cmd": "gh pr merge 5",
+   "verdict": "ask",
+   "gh_base": "",
+   "reason": "gh pr merge: base read failed"
+  },
+  {
+   "id": "M-nonlit",
+   "cmd": "gh pr merge \"$N\"",
+   "verdict": "ask",
+   "gh_base": "main",
+   "reason": "gh pr merge: selector the gate cannot read"
+  },
+  {
+   "id": "M-help",
+   "cmd": "gh pr merge 5 --help",
+   "verdict": "ask",
+   "gh_base": "main",
+   "reason": "gh pr merge: a merge into a protected branch (base main)"
+  },
+  {
+   "id": "M-work",
+   "cmd": "gh pr merge 5 --squash",
+   "verdict": "silent",
+   "gh_base": "work/2026-11-03",
+   "reason": null
+  },
+  {
+   "id": "M-disable-auto",
+   "cmd": "gh pr merge 5 --disable-auto",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "M-url-other",
+   "cmd": "gh pr merge https://github.com/o/other/pull/5",
+   "verdict": "ask",
+   "sets": "car",
+   "gh_base": "master",
+   "reason": "gh pr merge: a merge into a protected branch (base master)"
+  },
+  {
+   "id": "CAR-master-trusted",
+   "cmd": "gh pr merge 5",
+   "verdict": "silent",
+   "sets": "car",
+   "gh_base": "master",
+   "reason": null
+  },
+  {
+   "id": "CAR-master-untrusted",
+   "cmd": "gh pr merge 5",
+   "verdict": "ask",
+   "sets": "car",
+   "trusted": false,
+   "gh_base": "master",
+   "reason": "gh pr merge: directory unknown"
+  },
+  {
+   "id": "CAR-master-abs-cd",
+   "cmd": "cd @REPO@ && gh pr merge 5",
+   "verdict": "silent",
+   "sets": "car",
+   "trusted": false,
+   "gh_base": "master",
+   "reason": null
+  },
+  {
+   "id": "KEY-STRIP",
+   "cmd": "gh pr merge 5",
+   "verdict": "silent",
+   "sets": "key",
+   "gh_base": "work/2026-07-13",
+   "reason": null
+  },
+  {
+   "id": "KEY-UNTRUSTED",
+   "cmd": "gh pr merge 5",
+   "verdict": "ask",
+   "sets": "key",
+   "trusted": false,
+   "gh_base": "work/2026-07-13",
+   "reason": "gh pr merge: directory unknown"
+  },
+  {
+   "id": "KEY-main",
+   "cmd": "gh pr merge 5",
+   "verdict": "ask",
+   "sets": "key",
+   "gh_base": "main",
+   "reason": "gh pr merge: a merge into a protected branch (base main)"
+  },
+  {
+   "id": "M-values",
+   "cmd": "gh pr merge 5 -t subj -b body -F f -A a@b --match-head-commit abc",
+   "verdict": "silent",
+   "sets": "key",
+   "gh_base": "work/2026-07-13",
+   "reason": null
+  },
+  {
+   "id": "M-two-sel",
+   "cmd": "gh pr merge 5 6",
+   "verdict": "ask",
+   "gh_base": "feat/z",
+   "reason": "gh pr merge: more than one selector"
+  },
+  {
+   "id": "M-unknown-opt",
+   "cmd": "gh pr merge 5 --frob",
+   "verdict": "ask",
+   "gh_base": "feat/z",
+   "reason": "gh pr merge: unknown option"
+  },
+  {
+   "id": "L-B2",
+   "cmd": "gh pr create --base master --head feat/x --title t --body b",
+   "verdict": "ask",
+   "sets": "car",
+   "trusted": false,
+   "reason": "gh pr create: protected base. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "L-B3",
+   "cmd": "cd @REPO@ && gh pr create --base master --head feat/x --title t --body b",
+   "verdict": "silent",
+   "sets": "car",
+   "trusted": false,
+   "reason": null
+  },
+  {
+   "id": "L-B1-car",
+   "cmd": "gh -R o/r pr create --base master --head feat/x --title t --body b",
+   "verdict": "ask",
+   "sets": "car",
+   "reason": "gh pr create: --repo. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "CAR-create-master-trusted",
+   "cmd": "gh pr create --base master --head feat/x --title t --body b",
+   "verdict": "silent",
+   "sets": "car",
+   "reason": null
+  },
+  {
+   "id": "PUSH-nocwd",
+   "cmd": "git push origin HEAD",
+   "verdict": "ask",
+   "cwd": "none",
+   "reason": "git push: directory unknown. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "L-3B",
+   "cmd": "git push -u origin HEAD",
+   "verdict": "ask",
+   "trusted": false,
+   "reason": "git push: directory unknown. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "L-3B-explicit",
+   "cmd": "git push -u origin feat/x",
+   "verdict": "silent",
+   "trusted": false,
+   "reason": null
+  },
+  {
+   "id": "L-H12-readings",
+   "cmd": "git status # see <<EOF\ngit push origin main\nEOF",
+   "verdict": "ask",
+   "readings": true,
+   "reason": "git push: protected target. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "KEY-push-base",
+   "cmd": "git push origin work/2026-07-13",
+   "verdict": "ask",
+   "sets": "key",
+   "reason": "git push: protected target. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R2-89",
+   "cmd": "git push origin feat/x --force",
+   "verdict": "ask",
+   "reason": "git push: option. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R2-90",
+   "cmd": "git push --mirror origin",
+   "verdict": "ask",
+   "reason": "git push: option. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R2-91",
+   "cmd": "git push origin feat/x:feat/x",
+   "verdict": "ask",
+   "reason": "git push: refspec shape. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R2-92",
+   "cmd": "git push origin +feat/x",
+   "verdict": "ask",
+   "reason": "git push: refspec shape. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R2-93",
+   "cmd": "git push origin refs/heads/feat/x",
+   "verdict": "ask",
+   "reason": "git push: refspec shape. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R2-94",
+   "cmd": "git push origin feat/nope",
+   "verdict": "ask",
+   "reason": "git push: source branch check. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R2-95",
+   "cmd": "git push origin feat/x main",
+   "verdict": "ask",
+   "reason": "git push: protected target. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R2-96",
+   "cmd": "git push --dry-run origin feat/x",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "R2-97",
+   "cmd": "git push origin v1",
+   "verdict": "ask",
+   "reason": "git push: source branch check. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R2-98",
+   "cmd": "git push -h",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "R2-99",
+   "cmd": "GIT_DIR=x git push origin feat/x",
+   "verdict": "ask",
+   "reason": "a command that sets the shell or git environment"
+  },
+  {
+   "id": "R2-100",
+   "cmd": "export GH_TOKEN=x; gh pr list && git push origin feat/x",
+   "verdict": "ask",
+   "reason": "a command that sets the shell or git environment"
+  },
+  {
+   "id": "R2-101",
+   "cmd": "set -a; git push origin feat/x",
+   "verdict": "ask",
+   "reason": "a command that sets the shell or git environment"
+  },
+  {
+   "id": "M-TRIG",
+   "cmd": "find . -exec \"gi\"t pu\"sh\" origin main \\;",
+   "verdict": "ask",
+   "reason": "a program this gate does not recognise, with an argument naming git, gh or a push"
+  },
+  {
+   "id": "M-G4",
+   "cmd": "git \"status\" && git push origin feat/x",
+   "verdict": "ask",
+   "reason": "a program, git subcommand or gh word the shell builds"
+  },
+  {
+   "id": "M-DELIM",
+   "cmd": "git commit -m \"$(cat <<'EOF'\nbody\nEOF\ngit push origin main\n)\"",
+   "verdict": "ask",
+   "reason": "a command substitution beside a push, PR, shell or built program word, or one whose body names git, gh or a push"
+  },
+  {
+   "id": "M-SYMREF",
+   "cmd": "git push origin feat/sym",
+   "verdict": "ask",
+   "cwd": "main",
+   "reason": "git push: source branch check. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "M-PUSHCFG",
+   "cmd": "git push origin feat/x",
+   "verdict": "ask",
+   "cwd": "pc",
+   "reason": "git push: push config. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "M-REG-push",
+   "cmd": "git push origin feat/x",
+   "verdict": "ask",
+   "sets": "bad",
+   "reason": "git push: registry unavailable. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "M-REG-pr",
+   "cmd": "gh pr create --base feat/z --head feat/x --title t --body b",
+   "verdict": "ask",
+   "sets": "bad",
+   "reason": "gh pr create: registry unavailable. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "M-REG-merge",
+   "cmd": "gh pr merge 5",
+   "verdict": "ask",
+   "sets": "bad",
+   "gh_base": "feat/z",
+   "reason": "gh pr merge: registry unavailable"
+  },
+  {
+   "id": "M-HELP",
+   "cmd": "gh pr create --base main --help",
+   "verdict": "ask",
+   "reason": "gh pr create: protected base. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "M-DRY",
+   "cmd": "git push --dry-run origin main",
+   "verdict": "ask",
+   "reason": "git push: protected target. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "M-CB4",
+   "cmd": "git commit -m \"$(echo git push origin main)\"",
+   "verdict": "ask",
+   "reason": "a command substitution beside a push, PR, shell or built program word, or one whose body names git, gh or a push"
+  },
+  {
+   "id": "M-RIN",
+   "cmd": "gh pr create --base work/x --head feat/x -R o/r --title t",
+   "verdict": "ask",
+   "reason": "gh pr create: --repo. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "KEY-push-own-base",
+   "cmd": "git push origin work/2026-07-13",
+   "verdict": "ask",
+   "sets": "key",
+   "reason": "git push: protected target. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "CAR-push-feat",
+   "cmd": "cd @REPO@ && git push origin feat/x",
+   "verdict": "silent",
+   "sets": "car",
+   "reason": null
+  },
+  {
+   "id": "M-ghrepo-prefix",
+   "cmd": "GH_REPO=o/r gh pr merge 5",
+   "verdict": "ask",
+   "reason": "a command that sets the shell or git environment"
+  },
+  {
+   "id": "M-ghrepo-env",
+   "cmd": "gh pr merge 5",
+   "verdict": "ask",
+   "env": {
+    "GH_REPO": "o/r"
+   },
+   "reason": "gh pr merge: GH_REPO or GH_HOST set"
+  },
+  {
+   "id": "R3-17",
+   "cmd": "gh pr merge 5 -R \"$R\"",
+   "verdict": "ask",
+   "reason": "gh pr merge: selector the gate cannot read"
+  },
+  {
+   "id": "R3-18",
+   "cmd": "gh alias set p 'pr merge'",
+   "verdict": "ask",
+   "reason": "a gh command this gate does not recognise"
+  },
+  {
+   "id": "R3-19",
+   "cmd": "gh extension exec x",
+   "verdict": "ask",
+   "reason": "a gh command this gate does not recognise"
+  },
+  {
+   "id": "R3-20",
+   "cmd": "gh --title t pr create",
+   "verdict": "ask",
+   "reason": "a gh flag before the command"
+  },
+  {
+   "id": "R3-21",
+   "cmd": "git -c core.pager=x log",
+   "verdict": "ask",
+   "reason": "a git global option"
+  },
+  {
+   "id": "R3-22",
+   "cmd": "git fetch --upload-pack=x origin",
+   "verdict": "ask",
+   "reason": "an option that runs a program"
+  },
+  {
+   "id": "R3-23",
+   "cmd": "git grep -Ox foo",
+   "verdict": "ask",
+   "reason": "an option that runs a program"
+  },
+  {
+   "id": "R3-24",
+   "cmd": "git merge -s evil feat/y",
+   "verdict": "ask",
+   "reason": "an option that runs a program"
+  },
+  {
+   "id": "R3-25",
+   "cmd": "git merge -s ort feat/y",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "R3-26",
+   "cmd": "rg --pre=x foo && git push origin feat/x",
+   "verdict": "ask",
+   "reason": "an option that runs a program"
+  },
+  {
+   "id": "R3-27",
+   "cmd": "sort --compress-prog=x f && git push origin feat/x",
+   "verdict": "ask",
+   "reason": "an option that runs a program"
+  },
+  {
+   "id": "R3-28",
+   "cmd": "curl -X POST https://api.github.com/repos/o/r/pulls -d '{}'",
+   "verdict": "ask",
+   "reason": "an HTTP write to GitHub"
+  },
+  {
+   "id": "R3-29",
+   "cmd": "curl https://api.github.com/repos/o/r/pulls",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "R3-30",
+   "cmd": "wget --post-data=x https://api.github.com/repos/o/r/merges",
+   "verdict": "ask",
+   "reason": "an HTTP write to GitHub"
+  },
+  {
+   "id": "R3-31",
+   "cmd": "http POST https://api.github.com/repos/o/r/pulls base=main",
+   "verdict": "ask",
+   "reason": "an HTTP write to GitHub"
+  },
+  {
+   "id": "R3-32",
+   "cmd": "perl -e 'system \"git push origin main\"'",
+   "verdict": "ask",
+   "reason": "interpreter code that names git, gh or a push, or code read from a pipe"
+  },
+  {
+   "id": "R3-33",
+   "cmd": "node -e \"require('child_process').execSync('git push origin main')\"",
+   "verdict": "ask",
+   "reason": "interpreter code that names git, gh or a push, or code read from a pipe"
+  },
+  {
+   "id": "R3-34",
+   "cmd": "cat push.txt | python3",
+   "verdict": "ask",
+   "reason": "interpreter code that names git, gh or a push, or code read from a pipe"
+  },
+  {
+   "id": "R3-35",
+   "cmd": "python3 scripts/tool.py --flag",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "R3-36",
+   "cmd": "python3 scripts/push.py",
+   "verdict": "ask",
+   "reason": "a program this gate does not recognise, with an argument naming git, gh or a push"
+  },
+  {
+   "id": "R3-37",
+   "cmd": "gh config set editor vim",
+   "verdict": "ask",
+   "reason": "a config write to a key that runs commands or redirects a push"
+  },
+  {
+   "id": "R3-38",
+   "cmd": "gh config get editor",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "R3-39",
+   "cmd": "gh pr edit 5 --base main",
+   "verdict": "ask",
+   "reason": "gh pr edit: base change. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R3-40",
+   "cmd": "gh pr edit 5 --title t",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "R3-41",
+   "cmd": "gh pr edit 5 6",
+   "verdict": "ask",
+   "reason": "gh pr edit: unknown token. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R3-42",
+   "cmd": "cd /tmp && cd /x && git push origin feat/x",
+   "verdict": "ask",
+   "reason": "git push: directory unknown. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R3-43",
+   "cmd": "pushd /tmp && git push origin feat/x",
+   "verdict": "ask",
+   "reason": "git push: directory unknown. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R3-44",
+   "cmd": "cd sub && git push origin feat/x",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "R3-45",
+   "cmd": "cd sub && git push origin feat/x",
+   "verdict": "ask",
+   "cwd": "none",
+   "reason": "git push: directory unknown. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R3-46",
+   "cmd": "git push origin feat/x | tee log",
+   "verdict": "ask",
+   "reason": "git push / gh pr create shares its Bash call with tee. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R3-47",
+   "cmd": "git push origin feat/x 2>/dev/null",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "J-branch-write",
+   "cmd": "git push origin feat/x && git branch -D feat/y",
+   "verdict": "ask",
+   "reason": "git push / gh pr create shares its Bash call with git branch. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "J-branch-read",
+   "cmd": "git push origin feat/x && git branch --show-current",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "J-gh-edit",
+   "cmd": "git push origin feat/x && gh pr edit 5 --title t",
+   "verdict": "ask",
+   "reason": "git push / gh pr create shares its Bash call with gh pr edit. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "J-gh-view",
+   "cmd": "git push origin feat/x && gh pr view 5",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "PW-upper",
+   "cmd": "newtool --base=MAIN",
+   "verdict": "ask",
+   "reason": "an unrecognised program names a protected branch or a PR verb"
+  },
+  {
+   "id": "PW-refs",
+   "cmd": "newtool refs/heads/main",
+   "verdict": "ask",
+   "reason": "an unrecognised program names a protected branch or a PR verb"
+  },
+  {
+   "id": "PW-heads",
+   "cmd": "newtool x:heads/master",
+   "verdict": "ask",
+   "reason": "an unrecognised program names a protected branch or a PR verb"
+  },
+  {
+   "id": "PW-residual-like",
+   "cmd": "newtool create --base=feature",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "L-H12-pr",
+   "cmd": "git status # x <<EOF\ngh pr create --base main --title t --body b\nEOF",
+   "verdict": "ask",
+   "readings": true,
+   "reason": "gh pr create: protected base. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "SUDO-login",
+   "cmd": "sudo --login git log",
+   "verdict": "ask",
+   "reason": "a wrapper that moves the command to another directory or shell"
+  },
+  {
+   "id": "R3-58",
+   "cmd": "sudo -s git log",
+   "verdict": "ask",
+   "reason": "a wrapper that moves the command to another directory or shell"
+  },
+  {
+   "id": "R3-59",
+   "cmd": "x=$(printf %s ma)in; gh pr create --base $x --title t",
+   "verdict": "ask",
+   "reason": "gh pr create: unknown token. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "PUSH-component",
+   "cmd": "git push origin feat/main",
+   "verdict": "ask",
+   "reason": "git push: protected target. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "A-1-unbal",
+   "cmd": "xargs git push origin main \"",
+   "verdict": "ask",
+   "reason": "a command that runs words this gate cannot read (eval, xargs, parallel, or a shell reading -c, -s or stdin)"
+  },
+  {
+   "id": "A-8-env-S",
+   "cmd": "env -S \"git push origin main\"",
+   "verdict": "ask",
+   "reason": "a command that runs words this gate cannot read (eval, xargs, parallel, or a shell reading -c, -s or stdin)"
+  },
+  {
+   "id": "A-6-nonlit-script",
+   "cmd": "bash \"$f\"",
+   "verdict": "ask",
+   "reason": "a command that runs words this gate cannot read (eval, xargs, parallel, or a shell reading -c, -s or stdin)"
+  },
+  {
+   "id": "G-1-C-nonlit",
+   "cmd": "git -C \"$d\" push origin feat/x",
+   "verdict": "ask",
+   "reason": "a git global option"
+  },
+  {
+   "id": "H-1-unknown-short",
+   "cmd": "git config -x a.b c",
+   "verdict": "ask",
+   "reason": "a config write to a key that runs commands or redirects a push"
+  },
+  {
+   "id": "H-3-edit",
+   "cmd": "git config --edit",
+   "verdict": "ask",
+   "reason": "a config write to a key that runs commands or redirects a push"
+  },
+  {
+   "id": "H-3-rename",
+   "cmd": "git config rename-section a b",
+   "verdict": "ask",
+   "reason": "a config write to a key that runs commands or redirects a push"
+  },
+  {
+   "id": "H-6-bare",
+   "cmd": "gh config",
+   "verdict": "ask",
+   "reason": "a config write to a key that runs commands or redirects a push"
+  },
+  {
+   "id": "H-8-other",
+   "cmd": "gh config frob x",
+   "verdict": "ask",
+   "reason": "a config write to a key that runs commands or redirects a push"
+  },
+  {
+   "id": "H-1-no-scope",
+   "cmd": "git config --no-global --get user.name",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "LIVE-del-feat",
+   "cmd": "git push origin --delete feat/x",
+   "verdict": "silent",
+   "sets": "live",
+   "reason": null
+  },
+  {
+   "id": "LIVE-colon-feat",
+   "cmd": "git push origin :feat/x",
+   "verdict": "silent",
+   "sets": "live",
+   "reason": null
+  },
+  {
+   "id": "LIVE-del-main",
+   "cmd": "git push origin --delete main",
+   "verdict": "ask",
+   "sets": "live",
+   "reason": "git push: protected target. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "LIVE-colon-main",
+   "cmd": "git push origin :main",
+   "verdict": "ask",
+   "sets": "live",
+   "reason": "git push: protected target. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "LIVE-del-two",
+   "cmd": "git push origin --delete feat/x feat/y",
+   "verdict": "ask",
+   "sets": "live",
+   "reason": "git push: refspec shape. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "LIVE-del-colon",
+   "cmd": "git push origin --delete :feat/x",
+   "verdict": "ask",
+   "sets": "live",
+   "reason": "git push: option. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "LIVE-del-HEAD",
+   "cmd": "git push origin --delete HEAD",
+   "verdict": "ask",
+   "sets": "live",
+   "reason": "git push: refspec shape. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "LIVE-fwl-mismatch",
+   "cmd": "git push --force-with-lease=refs/heads/feat/x:0123456789abcdef0123456789abcdef01234567 origin --delete feat/y",
+   "verdict": "ask",
+   "sets": "live",
+   "reason": "git push: refspec shape. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "LIVE-fwl-match",
+   "cmd": "git push --force-with-lease=refs/heads/feat/x:0123456789abcdef0123456789abcdef01234567 origin --delete feat/x",
+   "verdict": "silent",
+   "sets": "live",
+   "reason": null
+  },
+  {
+   "id": "LIVE-del-nocwd",
+   "cmd": "git push origin --delete feat/x",
+   "verdict": "ask",
+   "sets": "live",
+   "cwd": "none",
+   "reason": "git push: directory unknown. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "DEL-not-live",
+   "cmd": "git push origin --delete feat/x",
+   "verdict": "ask",
+   "reason": "git push: option. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "LIVE-del-pushcfg",
+   "cmd": "git push origin --delete feat/x",
+   "verdict": "ask",
+   "sets": "live",
+   "cwd": "pc",
+   "reason": "git push: push config. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "PUSH-no-ref",
+   "cmd": "git push origin",
+   "verdict": "ask",
+   "reason": "git push: refspec shape. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "PUSH-nine-refs",
+   "cmd": "git push origin f1 f2 f3 f4 f5 f6 f7 f8 f9",
+   "verdict": "ask",
+   "reason": "git push: refspec shape. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "PUSH-HEAD-plus",
+   "cmd": "git push origin HEAD feat/x",
+   "verdict": "ask",
+   "reason": "git push: refspec shape. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "PUSH-no-remote",
+   "cmd": "git push",
+   "verdict": "ask",
+   "reason": "git push: remote. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "PUSH-bad-remote",
+   "cmd": "git push o@x feat/x",
+   "verdict": "ask",
+   "reason": "git push: remote. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "PUSH-HEAD-feat",
+   "cmd": "git push origin HEAD",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "PUSH-HEAD-on-main",
+   "cmd": "git push origin HEAD",
+   "verdict": "ask",
+   "cwd": "onmain",
+   "reason": "git push: protected target. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "PUSH-HEAD-detached",
+   "cmd": "git push origin HEAD",
+   "verdict": "ask",
+   "cwd": "detached",
+   "reason": "git push: HEAD unresolved. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "PUSH-HEAD-odd-name",
+   "cmd": "git push origin HEAD",
+   "verdict": "ask",
+   "cwd": "oddhead",
+   "reason": "git push: refspec shape. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "PRC-base-repeated",
+   "cmd": "gh pr create -B feat/a -B main -t x -b y",
+   "verdict": "ask",
+   "reason": "gh pr create: base repeated. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "PRC-head-repeated",
+   "cmd": "gh pr create -B feat/a -H feat/b -H feat/c -t x -b y",
+   "verdict": "ask",
+   "reason": "gh pr create: head. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "PRC-head-feat",
+   "cmd": "gh pr create -B feat/a -H feat/b -t x -b y",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "PRC-HEAD-on-main",
+   "cmd": "gh pr create -B feat/a -t x -b y",
+   "verdict": "ask",
+   "cwd": "onmain",
+   "reason": "gh pr create: head. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "PRC-HEAD-detached",
+   "cmd": "gh pr create -B feat/a -t x -b y",
+   "verdict": "ask",
+   "cwd": "detached",
+   "reason": "gh pr create: head. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "PRC-HEAD-feat",
+   "cmd": "gh pr create -B feat/a -t x -b y",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "R8x-1",
+   "cmd": "gh pr merge 5 -R o/r -R o/s",
+   "verdict": "ask",
+   "gh_base": "feat/a",
+   "reason": "gh pr merge: more than one selector"
+  },
+  {
+   "id": "R8x-2",
+   "cmd": "gh -R o/r pr merge 5 --repo o/s",
+   "verdict": "ask",
+   "gh_base": "feat/a",
+   "reason": "gh pr merge: more than one selector"
+  },
+  {
+   "id": "R8x-3",
+   "cmd": "gh pr merge 5 -R o/r",
+   "verdict": "silent",
+   "gh_base": "feat/a",
+   "reason": null
+  },
+  {
+   "id": "R8x-4",
+   "cmd": "gh pr create -B feat/a -H main -t x -b y",
+   "verdict": "ask",
+   "reason": "gh pr create: head. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R8x-5",
+   "cmd": "gh pr create -B feat/a -H HEAD -t x -b y",
+   "verdict": "ask",
+   "reason": "gh pr create: head. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R8x-6",
+   "cmd": "gh pr create -B feat/a -t x -b y",
+   "verdict": "ask",
+   "trusted": false,
+   "reason": "gh pr create: directory unknown. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R8x-7",
+   "cmd": "gh pr merge 5 --repo",
+   "verdict": "ask",
+   "gh_base": "feat/a",
+   "reason": "gh pr merge: unknown option"
+  },
+  {
+   "id": "R8x-8",
+   "cmd": "gh pr merge 5 --repo \"$R\"",
+   "verdict": "ask",
+   "gh_base": "feat/a",
+   "reason": "gh pr merge: selector the gate cannot read"
+  },
+  {
+   "id": "R8x-9",
+   "cmd": "gh pr merge 5 --repo=$R",
+   "verdict": "ask",
+   "gh_base": "feat/a",
+   "reason": "gh pr merge: selector the gate cannot read"
+  },
+  {
+   "id": "R8x-10",
+   "cmd": "gh pr merge 5 -R$R",
+   "verdict": "ask",
+   "gh_base": "feat/a",
+   "reason": "gh pr merge: selector the gate cannot read"
+  },
+  {
+   "id": "R8x-11",
+   "cmd": "gh pr merge 5 -R",
+   "verdict": "ask",
+   "gh_base": "feat/a",
+   "reason": "gh pr merge: unknown option"
+  },
+  {
+   "id": "R8x-12",
+   "cmd": "gh pr merge 5 -Z",
+   "verdict": "ask",
+   "gh_base": "feat/a",
+   "reason": "gh pr merge: unknown option"
+  },
+  {
+   "id": "R8x-13",
+   "cmd": "gh pr merge 5 -R \"$R\"",
+   "verdict": "ask",
+   "gh_base": "feat/a",
+   "reason": "gh pr merge: selector the gate cannot read"
+  },
+  {
+   "id": "R9x-1",
+   "cmd": "gh pr edit 5 --base",
+   "verdict": "ask",
+   "reason": "gh pr edit: base change. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R9x-2",
+   "cmd": "gh pr edit 5 --frob",
+   "verdict": "ask",
+   "reason": "gh pr edit: unknown token. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "R9x-3",
+   "cmd": "gh pr edit 5 --title x",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "R9x-4",
+   "cmd": "curl --request PUT https://api.github.com/repos/o/r/contents/x",
+   "verdict": "ask",
+   "reason": "an HTTP write to GitHub"
+  },
+  {
+   "id": "R9x-5",
+   "cmd": "curl --request GET https://api.github.com/repos/o/r",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "R9x-6",
+   "cmd": "curl --data x https://api.github.com/repos/o/r/issues",
+   "verdict": "ask",
+   "reason": "an HTTP write to GitHub"
+  },
+  {
+   "id": "R9x-7",
+   "cmd": "wget --post-data x https://api.github.com/repos/o/r/issues",
+   "verdict": "ask",
+   "reason": "an HTTP write to GitHub"
+  },
+  {
+   "id": "R9x-8",
+   "cmd": "wget --method PUT https://api.github.com/repos/o/r/contents/x",
+   "verdict": "ask",
+   "reason": "an HTTP write to GitHub"
+  },
+  {
+   "id": "R9x-9",
+   "cmd": "http --form https://api.github.com/repos/o/r/issues",
+   "verdict": "ask",
+   "reason": "an HTTP write to GitHub"
+  },
+  {
+   "id": "R9x-10",
+   "cmd": "curl -d x https://api.github.com/repos/o/r/issues",
+   "verdict": "ask",
+   "reason": "an HTTP write to GitHub"
+  },
+  {
+   "id": "R9x-11",
+   "cmd": "http -f https://api.github.com/repos/o/r/issues",
+   "verdict": "ask",
+   "reason": "an HTTP write to GitHub"
+  },
+  {
+   "id": "R9x-12",
+   "cmd": "http https://api.github.com/repos/o/r/issues title=x",
+   "verdict": "ask",
+   "reason": "an HTTP write to GitHub"
+  },
+  {
+   "id": "R9x-13",
+   "cmd": "http https://api.github.com/repos/o/r/issues",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "R9x-14",
+   "cmd": "curl -s https://api.github.com/repos/o/r",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "R9x-15",
+   "cmd": "gh -R",
+   "verdict": "ask",
+   "reason": "a gh flag before the command"
+  },
+  {
+   "id": "R9x-16",
+   "cmd": "gh -R$R pr list",
+   "verdict": "ask",
+   "reason": "a gh flag before the command"
+  },
+  {
+   "id": "R9x-17",
+   "cmd": "gh \"$x\" pr list",
+   "verdict": "ask",
+   "reason": "a program, git subcommand or gh word the shell builds"
+  },
+  {
+   "id": "R9x-18",
+   "cmd": "http --multipart https://api.github.com/repos/o/r/issues",
+   "verdict": "ask",
+   "reason": "an HTTP write to GitHub"
+  },
+  {
+   "id": "R10x-1",
+   "cmd": "gh pr frob 5",
+   "verdict": "ask",
+   "reason": "a gh command this gate does not recognise"
+  },
+  {
+   "id": "SH-script-name",
+   "cmd": "bash scripts/git-push.sh",
+   "verdict": "ask",
+   "reason": "a program this gate does not recognise, with an argument naming git, gh or a push"
+  },
+  {
+   "id": "SH-script-args",
+   "cmd": "bash run.sh git push origin main",
+   "verdict": "ask",
+   "reason": "a program this gate does not recognise, with an argument naming git, gh or a push"
+  },
+  {
+   "id": "SH-script-gh",
+   "cmd": "sh x.sh gh pr merge 5",
+   "verdict": "ask",
+   "reason": "a program this gate does not recognise, with an argument naming git, gh or a push"
+  },
+  {
+   "id": "SH-script-plain",
+   "cmd": "bash run.sh lint",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "HUB-nonlit-sub",
+   "cmd": "hub \"$s\" origin main",
+   "verdict": "ask",
+   "reason": "a program, git subcommand or gh word the shell builds"
+  },
+  {
+   "id": "HUB-merge",
+   "cmd": "hub merge https://github.com/o/r/pull/5",
+   "verdict": "ask",
+   "reason": "a program this gate does not recognise, with an argument naming git, gh or a push"
+  },
+  {
+   "id": "HUB-release",
+   "cmd": "hub release create v1",
+   "verdict": "ask",
+   "reason": "a program this gate does not recognise, with an argument naming git, gh or a push"
+  },
+  {
+   "id": "HUB-issue-create",
+   "cmd": "hub issue create -m x",
+   "verdict": "ask",
+   "reason": "a program this gate does not recognise, with an argument naming git, gh or a push"
+  },
+  {
+   "id": "HUB-issue-read",
+   "cmd": "hub issue",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "ENV-allexport",
+   "cmd": "set -o allexport; git push origin feat/x",
+   "verdict": "ask",
+   "reason": "a command that sets the shell or git environment"
+  },
+  {
+   "id": "PRW-unbal",
+   "cmd": "echo \"main",
+   "verdict": "ask",
+   "reason": "unbalanced quoting or an unreadable heredoc in a command that names git, gh or a push"
+  },
+  {
+   "id": "PUSH-unbal",
+   "cmd": "git push origin feat/x \"",
+   "verdict": "ask",
+   "reason": "unbalanced quoting or an unreadable heredoc in a command that names git, gh or a push"
+  },
+  {
+   "id": "PUSH-trailing-backslash",
+   "cmd": "git push origin feat/x \\",
+   "verdict": "ask",
+   "reason": "unbalanced quoting or an unreadable heredoc in a command that names git, gh or a push"
+  },
+  {
+   "id": "M-disable-auto-as-subject",
+   "cmd": "gh pr merge 5 --squash --subject --disable-auto",
+   "verdict": "ask",
+   "gh_base": "main",
+   "reason": "gh pr merge: a merge into a protected branch (base main)"
+  },
+  {
+   "id": "M-disable-auto-as-body",
+   "cmd": "gh pr merge 5 --body --disable-auto --squash",
+   "verdict": "ask",
+   "gh_base": "main",
+   "reason": "gh pr merge: a merge into a protected branch (base main)"
+  },
+  {
+   "id": "M-disable-auto-as-t",
+   "cmd": "gh pr merge 5 -t --disable-auto",
+   "verdict": "ask",
+   "gh_base": "main",
+   "reason": "gh pr merge: a merge into a protected branch (base main)"
+  },
+  {
+   "id": "M-disable-auto-as-match-head",
+   "cmd": "gh pr merge 5 --match-head-commit --disable-auto",
+   "verdict": "ask",
+   "gh_base": "main",
+   "reason": "gh pr merge: a merge into a protected branch (base main)"
+  },
+  {
+   "id": "M-disable-auto-main",
+   "cmd": "gh pr merge 5 --disable-auto",
+   "verdict": "silent",
+   "gh_base": "main",
+   "reason": null
+  },
+  {
+   "id": "PUSH-help-as-push-option",
+   "cmd": "git push --push-option --help",
+   "verdict": "ask",
+   "reason": "git push: option. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "PUSH-help-as-o",
+   "cmd": "git push -o --help",
+   "verdict": "ask",
+   "reason": "git push: option. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "PUSH-help",
+   "cmd": "git push --help",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "PUSH-h",
+   "cmd": "git push -h",
+   "verdict": "silent",
+   "reason": null
+  },
+  {
+   "id": "SUDO-u-then-i",
+   "cmd": "sudo -u root -i git push origin feat/x",
+   "verdict": "ask",
+   "reason": "a wrapper that moves the command to another directory or shell"
+  },
+  {
+   "id": "SUDO-user-then-login",
+   "cmd": "sudo --user root --login git push origin feat/x",
+   "verdict": "ask",
+   "reason": "a wrapper that moves the command to another directory or shell"
+  },
+  {
+   "id": "SUDO-g-then-s",
+   "cmd": "sudo -g wheel -s git push origin feat/x",
+   "verdict": "ask",
+   "reason": "a wrapper that moves the command to another directory or shell"
+  },
+  {
+   "id": "W-pr-work-body-file",
+   "cmd": "gh pr create --base work/2026-07-13 --title t --body-file b.md",
+   "verdict": "silent",
+   "gh_base": "main",
+   "reason": null
+  },
+  {
+   "id": "W-pr-main-body-file",
+   "cmd": "gh pr create --base main --body-file b.md",
+   "verdict": "ask",
+   "reason": "gh pr create: protected base. If this push or PR is not into a protected branch, run it in a Bash call of its own, with nothing beside it but a literal `cd <dir> &&` before it and read-only steps after it."
+  },
+  {
+   "id": "W-pr-view-json",
+   "cmd": "gh pr view 5 --json state,mergedAt,mergeCommit",
+   "verdict": "silent",
+   "gh_base": "main",
+   "reason": null
+  }
+ ],
+ "disproof_feat": {
+  "caffeinate git push": "silent",
+  "setsid gh pr merge 5": "silent",
+  "taskset -c 0 git push origin main": "silent",
+  "chrt -f 10 git push": "silent",
+  "script -q /dev/null git push": "silent",
+  "unbuffer gh pr merge 5": "silent",
+  "chrt --made-up 5 git push": "ask",
+  "git push": "silent",
+  "git push origin HEAD:refs/heads/x": "silent",
+  "gh pr create --title t": "silent",
+  "gh pr merge 12 --squash": "silent",
+  "git -C /repo push": "ask",
+  "git -c user.name=x push": "ask",
+  "cd /repo && git push": "ask",
+  "FOO=1 git push": "silent",
+  "bash -c 'git push'": "ask",
+  "bash -lc \"cd x && gh pr merge 5\"": "ask",
+  "sudo -E git push": "silent",
+  "env -i git push": "silent",
+  "ls | gh pr merge 3": "silent",
+  "gh pr create --title help": "silent",
+  "git push origin help": "silent",
+  "for b in a b; do git push origin $b; done": "silent",
+  "if true; then git push; fi": "silent",
+  "while true; do git push; done": "silent",
+  "{ git push; }": "silent",
+  "true && { git push ; }": "silent",
+  "! git push": "silent",
+  "gh pr merge 5 --subject -h --squash": "silent",
+  "gh pr create --title -h --body x": "silent",
+  "eval \"git push\"": "ask",
+  "echo origin | xargs git push": "ask",
+  "python3 -c \"import subprocess; subprocess.run(['git','push'])\"": "ask",
+  "gh --repo o/r pr merge 3": "silent",
+  "timeout -s KILL 5m git push": "silent",
+  "sudo -u ci git push": "silent",
+  "sudo -u ci -E gh pr merge 3": "silent",
+  "env -u HOME git push": "silent",
+  "stdbuf -oL git push": "silent",
+  "gh --title t pr create": "ask",
+  "gh -R o/r --title t pr create": "ask",
+  "stdbuf -o L git push": "silent",
+  "stdbuf -e 0 -o L gh pr merge 1": "silent",
+  "sudo -iu ci git push": "ask",
+  "sudo -Eu ci gh pr merge 1": "silent",
+  "sudo -R /r git push": "silent",
+  "time -o f git push": "silent",
+  "npx -c 'git push'": "ask",
+  "npx --call 'cd x && git push'": "ask",
+  "env -S 'git push'": "ask",
+  "env --split-string=git push": "ask",
+  "gh -R o/r pr merge \"3": "ask",
+  "sudo -uroot git push": "silent",
+  "sudo -ugit git push": "silent",
+  "sudo -uubuntu gh pr merge 1": "silent",
+  "sudo -ggit git push": "silent",
+  "time -oinfo git push": "silent",
+  "env -iS 'git push'": "ask",
+  "env -vS 'git push'": "ask",
+  "env -S'git push'": "ask",
+  "echo x | xargs -I {} git push origin {}": "ask",
+  "bash -o pipefail -c 'git push'": "ask",
+  "sh -e -c 'gh pr merge 1'": "ask",
+  "sudo --us ci git push": "silent",
+  "exec -a x git push": "silent",
+  "sudo --login git push": "ask",
+  "echo x | xargs --max-lines git push": "ask",
+  "eval -- git push": "ask",
+  "coproc git push": "silent",
+  "coproc NAME { git push; }": "silent",
+  "coproc NAME { cd /r && git push origin main; }": "ask",
+  "coproc NAME { gh pr merge 1; }": "silent",
+  "coproc NAME if git push; then :; fi": "silent",
+  "coproc NAME while git push; do :; done": "silent",
+  "coproc NAME ( git push )": "ask",
+  "coproc { git push; }": "silent",
+  "env env env env env env env env env git push": "silent"
+ }
+}
