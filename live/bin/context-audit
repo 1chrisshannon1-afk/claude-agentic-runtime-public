@@ -1,0 +1,401 @@
+#!/usr/bin/env python3
+"""context-audit: what agents hold in context, and whether required text was there.
+
+Read-only. It reads Claude Code transcripts under ~/.claude/projects and the role list in
+~/.claude/required-context.json, and prints, per agent type:
+
+  - spawns, API calls (distinct request ids, not transcript lines: a transcript writes one
+    `assistant` line per content block), and the tokens of context read across those calls;
+  - the context size at the first call and at the tenth;
+  - compactions;
+  - for a role with required text: the share of spawns that had it in context when they ended
+    (what counts for a reviewer, which changes nothing), the share that held it before
+    their first change, and the same check again after each compaction.
+
+What counts as held, since the start or the last compaction (review of 2026-11-25, finding 3:
+the first version counted partial and failed reads, any file of the same name, and any command
+that named the file):
+  - the harness's own record of delivering it: a `hook_additional_context` row carrying the
+    required-context hook's header for that text, with every part the header announces; or
+  - a Read of the whole file (no offset, no limit) that succeeded and returned the file, not a
+    stub, where the file is the one the manifest names: for a path relative to the repository,
+    the copy in the agent's own working tree; or
+  - a bare `cat <that file>`, on the same terms.
+Nothing else counts: not a part of the file, not a grep or a head of it, not a brief that quotes
+its heading. So the figure is a floor: an agent that read one section by line range, or was
+handed the whole text in its brief, shows as not holding it. Presence is what this proves; it
+cannot show the agent used it.
+
+A change is an Edit, Write, MultiEdit or NotebookEdit outside .git and temp folders, or a `git
+commit` / `git push`, that ran: a call that was refused or failed is not one (finding 4). What
+the agent held is taken at the moment it issued the call.
+
+Usage:
+  context-audit                      # spawns that started in the last 24 hours
+  context-audit --since 2026-11-25T20:08   # UTC, as transcripts record it
+  context-audit --since 2026-11-25T20:52 --until 2026-11-25T22:10   # a window, for a before/after pair
+  context-audit --days 7
+  context-audit --type implementer --type plan-reviewer
+  context-audit --main               # also main and lane sessions (slower: large files)
+  context-audit --json
+
+SELF-TEST: python3 ~/.claude/hooks/tests/test_context_audit.py
+"""
+import argparse
+import collections
+import datetime
+import glob
+import json
+import os
+import re
+import statistics
+import sys
+
+HOME = os.path.expanduser("~")
+PROJECTS = os.path.join(HOME, ".claude", "projects")
+MANIFEST = os.path.join(HOME, ".claude", "required-context.json")
+CHANGE_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
+IGNORED_PATH_PARTS = ("/.git/", "/scratchpad/", "/tmp/", "/private/tmp/", "/.claude/plans/")
+GIT_CHANGE = re.compile(r"\bgit\b[^|;&]*\b(commit|push)\b")
+PLAIN_CAT = re.compile(r"^\s*cat\s+([^\s|;&<>]+)\s*$")
+HEADER = re.compile(r"\[Required context, put here by the harness: (.+?)(?:, part (\d+) of (\d+))?\. "
+                    r"This is its text in full")
+READ_FLOOR = 0.5        # a result must be at least this share of the file's size to count as the file
+READ_FLOOR_GONE = 3000  # the same floor, in characters, for a file that no longer exists to be measured
+
+
+ROOTS = {}
+
+
+def repo_root(start):
+    """The repository `start` is in (the nearest folder up that holds .git), None when it is in none, and ""
+    when `start` is no longer on disk, so nothing can be said."""
+    if start not in ROOTS:
+        path, found = start, None
+        if not os.path.isdir(path):
+            found = ""
+        while found is None:
+            if os.path.exists(os.path.join(path, ".git")):
+                found = path
+                break
+            parent = os.path.dirname(path)
+            if parent == path:
+                break
+            path = parent
+        ROOTS[start] = found
+    return ROOTS[start]
+
+
+def names_file(target, spec, cwd, slug):
+    """True when `target` is the file `spec` names. A path that starts with ~ or / is that one file. A path
+    relative to the repository is the copy at the root of the agent's own tree: the repository that holds the
+    working directory of the row that asked for it, or the folder the session was started in (which the project
+    folder's name spells). When that working directory is gone from disk (a lane cleaned up since), any folder
+    above it is taken."""
+    path = spec["path"]
+    if path.startswith("~") or os.path.isabs(path):
+        return os.path.realpath(target) == os.path.realpath(os.path.expanduser(path))
+    if not target.endswith("/" + path):
+        return False
+    folder = target[: -len(path) - 1]
+    if re.sub(r"[^A-Za-z0-9]", "-", folder) == slug:
+        return True
+    here = (cwd or "").rstrip("/")
+    if not here:
+        return False
+    root = repo_root(here)
+    if root == "":
+        return here == folder or here.startswith(folder + "/")
+    return root == folder
+
+
+def key_for_label(label, required, files):
+    """The manifest key a delivery header's label stands for. The hook writes the label: a file's full path, or
+    a section's name followed by the file it was read from."""
+    for key in required:
+        spec = files[key]
+        path = spec["path"]
+        if spec.get("section"):
+            if label.startswith((spec.get("label") or spec["section"].strip()) + ", read from "):
+                return key
+        elif path.startswith("~") or os.path.isabs(path):
+            if os.path.realpath(label) == os.path.realpath(os.path.expanduser(path)):
+                return key
+        elif label.endswith("/" + path):
+            return key
+    return None
+
+
+def read_floor(target):
+    try:
+        return max(1, int(os.path.getsize(target) * READ_FLOOR))
+    except OSError:
+        return READ_FLOOR_GONE
+
+
+def result_chars(block):
+    content = block.get("content")
+    if isinstance(content, str):
+        return len(content)
+    return sum(len(str(part.get("text") or "")) for part in content or [] if isinstance(part, dict))
+
+
+def usage_total(usage):
+    usage = usage or {}
+    return (usage.get("input_tokens") or 0) + (usage.get("cache_creation_input_tokens") or 0) + (
+        usage.get("cache_read_input_tokens") or 0)
+
+
+def load_manifest():
+    try:
+        with open(MANIFEST) as handle:
+            data = json.load(handle)
+    except (OSError, ValueError) as error:
+        print(f"context-audit: cannot read {MANIFEST}: {error}", file=sys.stderr)
+        return {}, {}
+    return data.get("files", {}), data.get("roles", {})
+
+
+def scan_subagent(path, required, files, slug=""):
+    """One pass over a subagent transcript. Returns None when it has no API call."""
+    calls = collections.OrderedDict()  # request id -> context tokens
+    first_ts = None
+    compactions = 0
+    checks = []  # (label, {file key: bool}) at the first change, and at the first change after each compaction
+    awaiting_check = True
+    label = "before first change"
+    parts = {key: set() for key in required}  # part numbers the harness recorded delivering
+    totals = {}                               # key -> how many parts its header announced
+    opened = set()                            # keys whose whole file the agent read
+    pending_reads = {}                        # tool_use id -> (key, smallest result that is the file)
+    pending_changes = {}                      # tool_use id -> (label, what was held when the call was issued)
+
+    def held(key):
+        return key in opened or (key in totals and len(parts[key]) >= totals[key])
+
+    with open(path, errors="replace") as handle:
+        for line in handle:
+            if '"type":"assistant"' not in line and '"type":"attachment"' not in line \
+                    and '"type":"system"' not in line and '"type":"user"' not in line:
+                continue
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(row, dict):
+                continue
+            kind = row.get("type")
+            if first_ts is None and row.get("timestamp"):
+                first_ts = row["timestamp"]
+            message = row.get("message") if isinstance(row.get("message"), dict) else {}
+            content = message.get("content")
+            blocks = [block for block in content if isinstance(block, dict)] if isinstance(content, list) else []
+            if kind == "system" and row.get("subtype") == "compact_boundary":
+                compactions += 1
+                parts = {key: set() for key in required}
+                totals, opened, pending_reads, pending_changes = {}, set(), {}, {}
+                awaiting_check = True
+                label = f"after compaction {compactions}"
+            elif kind == "attachment":
+                att = row.get("attachment") if isinstance(row.get("attachment"), dict) else {}
+                if att.get("type") == "hook_additional_context":
+                    delivered = att.get("content")
+                    for item in [delivered] if isinstance(delivered, str) else delivered or []:
+                        for found in HEADER.finditer(item) if isinstance(item, str) else []:
+                            key = key_for_label(found.group(1), required, files)
+                            if key:
+                                parts[key].add(int(found.group(2) or 1))
+                                totals[key] = int(found.group(3) or 1)
+            elif kind == "assistant":
+                request = row.get("requestId") or message.get("id")
+                if request not in calls:
+                    calls[request] = usage_total(message.get("usage"))
+                cwd = str(row.get("cwd") or "")
+                for block in blocks:
+                    if block.get("type") != "tool_use":
+                        continue
+                    name = block.get("name")
+                    inp = block.get("input") if isinstance(block.get("input"), dict) else {}
+                    target = str(inp.get("file_path") or inp.get("notebook_path") or "")
+                    command = str(inp.get("command") or "")
+                    changing = False
+                    if name == "Read":
+                        if inp.get("offset") or inp.get("limit"):
+                            target = ""
+                    elif name == "Bash":
+                        plain = PLAIN_CAT.match(command)
+                        target = os.path.expanduser(plain.group(1).strip("'\"")) if plain else ""
+                        if target and not os.path.isabs(target):
+                            target = os.path.normpath(os.path.join(cwd, target))
+                        changing = bool(GIT_CHANGE.search(command))
+                    elif name in CHANGE_TOOLS:
+                        changing = not any(part in target for part in IGNORED_PATH_PARTS)
+                        target = ""
+                    else:
+                        target = ""
+                    for key in required if target else []:
+                        if names_file(target, files[key], cwd, slug):
+                            pending_reads[block.get("id")] = (key, read_floor(target))
+                    if changing:
+                        pending_changes[block.get("id")] = (label, {key: held(key) for key in required})
+            elif kind == "user":
+                for block in blocks:
+                    if block.get("type") != "tool_result":
+                        continue
+                    use, worked = block.get("tool_use_id"), not block.get("is_error")
+                    if use in pending_reads:
+                        key, floor = pending_reads.pop(use)
+                        if worked and result_chars(block) >= floor:
+                            opened.add(key)
+                    if use in pending_changes:
+                        at_label, was_held = pending_changes.pop(use)
+                        if worked and awaiting_check:  # a refused or failed call changed nothing
+                            checks.append((at_label, was_held))
+                            awaiting_check = False
+    if not calls:
+        return None
+    sizes = list(calls.values())
+    return {"start_ts": first_ts or "", "calls": len(sizes), "tokens_read": sum(sizes), "start": sizes[0],
+            "call10": sizes[9] if len(sizes) >= 10 else None, "compactions": compactions, "checks": checks,
+            "at_end": {key: held(key) for key in required}}
+
+
+def scan_main(path, since):
+    calls = collections.OrderedDict()
+    first_ts = None
+    with open(path, errors="replace") as handle:
+        for line in handle:
+            if '"type":"assistant"' not in line:
+                continue
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if row.get("type") != "assistant":
+                continue
+            stamp = row.get("timestamp") or ""
+            if first_ts is None:
+                first_ts = stamp
+            if stamp < since:
+                continue
+            message = row.get("message") or {}
+            request = row.get("requestId") or message.get("id")
+            if request not in calls:
+                calls[request] = usage_total(message.get("usage"))
+    if not calls:
+        return None
+    sizes = list(calls.values())
+    return {"start_ts": first_ts or "", "calls": len(sizes), "tokens_read": sum(sizes), "start": sizes[0],
+            "started_in_window": (first_ts or "") >= since}
+
+
+def median(values):
+    values = [v for v in values if v is not None]
+    return int(statistics.median(values)) if values else None
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--since", help="UTC time, e.g. 2026-11-25T20:08")
+    parser.add_argument("--until", help="UTC time; only spawns that started before it (for a before/after pair)")
+    parser.add_argument("--days", type=float, default=1.0)
+    parser.add_argument("--type", action="append", dest="types", help="agent type; repeatable")
+    parser.add_argument("--main", action="store_true", help="include main and lane sessions")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args()
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    since = args.since or (now - datetime.timedelta(days=args.days)).strftime("%Y-%m-%dT%H:%M")
+    since_epoch = datetime.datetime.strptime(since[:16], "%Y-%m-%dT%H:%M").replace(
+        tzinfo=datetime.timezone.utc).timestamp()
+    files, roles = load_manifest()
+
+    by_type = collections.defaultdict(list)
+    # A workflow's agents sit deeper than an ordinary subagent's (subagents/workflows/<run>/), hence the `**`.
+    for meta_path in glob.glob(os.path.join(PROJECTS, "*", "*", "subagents", "**", "*.meta.json"), recursive=True):
+        try:
+            if os.path.getmtime(meta_path) < since_epoch - 86400:
+                continue
+            with open(meta_path) as handle:
+                agent_type = str(json.load(handle).get("agentType"))
+        except (OSError, ValueError, AttributeError):
+            continue
+        if args.types and agent_type not in args.types:
+            continue
+        transcript = meta_path[: -len(".meta.json")] + ".jsonl"
+        if not os.path.exists(transcript):
+            continue
+        slug = os.path.relpath(meta_path, PROJECTS).split(os.sep)[0]
+        result = scan_subagent(transcript, [key for key in roles.get(agent_type, []) if key in files], files, slug)
+        if result and result["start_ts"] >= since and (not args.until or result["start_ts"] < args.until):
+            by_type[agent_type].append(result)
+
+    report = {"since": since, "until": args.until, "agents": {}, "sessions": {}}
+    for agent_type, spawns in by_type.items():
+        entry = {"spawns": len(spawns), "calls": sum(s["calls"] for s in spawns),
+                 "tokens_read": sum(s["tokens_read"] for s in spawns), "start_median": median(s["start"] for s in spawns),
+                 "call10_median": median(s["call10"] for s in spawns),
+                 "compactions": sum(s["compactions"] for s in spawns), "required": {}}
+        for key in [key for key in roles.get(agent_type, []) if key in files]:
+            first = [c[1][key] for s in spawns for c in s["checks"][:1]]
+            later = [c[1][key] for s in spawns for c in s["checks"][1:]]
+            entry["required"][key] = {"held_before_first_change": sum(first), "spawns_that_changed": len(first),
+                                      "held_after_compaction": sum(later), "changes_after_compaction": len(later),
+                                      "held_at_end": sum(s["at_end"][key] for s in spawns), "spawns": len(spawns)}
+        report["agents"][agent_type] = entry
+
+    if args.main:
+        groups = collections.defaultdict(list)
+        for transcript in glob.glob(os.path.join(PROJECTS, "*", "*.jsonl")):
+            try:
+                if os.path.getmtime(transcript) < since_epoch:
+                    continue
+            except OSError:
+                continue
+            result = scan_main(transcript, since)
+            if result:
+                slug = os.path.basename(os.path.dirname(transcript))
+                groups["lane session" if "worktrees" in slug else "main session"].append(result)
+        for name, sessions in groups.items():
+            report["sessions"][name] = {
+                "sessions": len(sessions), "calls": sum(s["calls"] for s in sessions),
+                "tokens_read": sum(s["tokens_read"] for s in sessions),
+                "start_median_of_new": median(s["start"] for s in sessions if s["started_in_window"]),
+                "new_sessions": sum(1 for s in sessions if s["started_in_window"])}
+
+    if args.json:
+        print(json.dumps(report, indent=2))
+        return 0
+
+    print(f"Context audit: spawns that started at or after {since} UTC" + (f" and before {args.until} UTC" if args.until else ""))
+    print(f"{'agent type':26s} {'spawns':>6s} {'calls':>7s} {'calls/spawn':>11s} {'start':>7s} {'call 10':>8s} "
+          f"{'tokens read':>13s} {'compactions':>11s}")
+    for agent_type, entry in sorted(report["agents"].items(), key=lambda item: -item[1]["tokens_read"]):
+        print(f"{agent_type:26s} {entry['spawns']:6d} {entry['calls']:7d} {entry['calls'] / entry['spawns']:11.1f} "
+              f"{str(entry['start_median']):>7s} {str(entry['call10_median']):>8s} {entry['tokens_read']:13,d} "
+              f"{entry['compactions']:11d}")
+    for name, entry in report["sessions"].items():
+        print(f"{name:26s} {entry['sessions']:6d} {entry['calls']:7d} {entry['calls'] / entry['sessions']:11.1f} "
+              f"{str(entry['start_median_of_new']):>7s} {'':>8s} {entry['tokens_read']:13,d} "
+              f"   (start is the median of the {entry['new_sessions']} new in the window)")
+    needed = {t: e for t, e in report["agents"].items() if e["required"]}
+    if needed:
+        print("\nRequired text held in context (delivered by the harness, or the whole file read; a floor: a part of "
+              "the file, or a brief that carried it, is not counted)")
+        for agent_type, entry in sorted(needed.items()):
+            for key, got in entry["required"].items():
+                line = f"  {agent_type:24s} {key:24s} in context at the end: {got['held_at_end']} of {got['spawns']} spawns"
+                if got["spawns_that_changed"]:
+                    line += (f"; before first change: {got['held_before_first_change']} of "
+                             f"{got['spawns_that_changed']} that changed something")
+                if got["changes_after_compaction"]:
+                    line += (f"; after a compaction: {got['held_after_compaction']} of "
+                             f"{got['changes_after_compaction']}")
+                print(line)
+    elif roles:
+        print("\nNo spawn of a role with required files in this window.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
